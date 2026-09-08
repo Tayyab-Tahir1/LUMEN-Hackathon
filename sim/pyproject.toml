@@ -1,0 +1,22 @@
+[project]
+name = "lumen-sim"
+version = "0.1.0"
+description = "Lumen blackout-survivability simulator: domain model, data pipeline, engine, optimiser"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["lumen_sim*"]

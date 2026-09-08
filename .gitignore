@@ -1,0 +1,20 @@
+# secrets
+.env
+.env.*
+!.env.example
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+sim/.venv/
+# node
+web/node_modules/
+web/.next/
+web/out/
+web/playwright-report/
+web/test-results/
+# data caches (snapshots that ARE shipped live in sim/data and are committed explicitly)
+sim/data/cache/
+# os
+.DS_Store
