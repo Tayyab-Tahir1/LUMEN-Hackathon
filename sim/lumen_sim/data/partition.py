@@ -25,6 +25,8 @@ MIN_CELL_AREA_KM2 = 0.1
 DEFAULT_FEEDER_CAP_KW = 4000.0
 MIN_SHARED_BOUNDARY_M = 50.0
 CROSS_COMPONENT_BUFFER_M = 1.0
+MAX_POPULATION_DENSITY_PER_KM2 = 15_000.0
+_MAX_DENSITY_REDISTRIBUTION_PASSES = 3
 
 GROUP_IDS: tuple[str, ...] = tuple(f"{group}.{sub}" for group in range(1, 7) for sub in (1, 2))
 
@@ -71,6 +73,84 @@ def grid_partition(
             )
             index += 1
     return cells
+
+
+def _largest_remainder_shares(total: int, weights: list[float]) -> list[int]:
+    """Splits `total` (a whole number) across `weights` proportionally, exact to the integer.
+
+    Floors each proportional share, then hands out the leftover units (at most `len(weights)`
+    of them) to the shares with the largest fractional remainder -- ties broken by index so the
+    result is deterministic. `sum(result) == total` always, unlike naive per-share rounding.
+    """
+    weight_total = sum(weights)
+    if total <= 0 or weight_total <= 0:
+        return [0] * len(weights)
+    raw = [total * w / weight_total for w in weights]
+    floors = [int(r) for r in raw]
+    remainder = total - sum(floors)
+    order = sorted(range(len(weights)), key=lambda i: (-(raw[i] - floors[i]), i))
+    for i in order[:remainder]:
+        floors[i] += 1
+    return floors
+
+
+def cap_population_density(
+    populations: list[int],
+    areas_km2: list[float],
+    district_ids: list[str],
+    max_density_per_km2: float = MAX_POPULATION_DENSITY_PER_KM2,
+) -> list[int]:
+    """Caps each cell's population at `max_density_per_km2`, moving the excess to other cells in
+    the same district (proportionally to their existing population, largest-remainder rounded so
+    the district -- and hence city -- total is conserved exactly, not just approximately).
+
+    A cell's raw building-derived population estimate can occasionally land at an implausible
+    density purely from where the sampled OSM building points happened to fall (see docs/DATA.md);
+    rather than discard that population, it moves within the district so district/city totals are
+    unchanged. If a district has no headroom to absorb the excess, it is left on the capped cell(s)
+    rather than crossing into another district.
+    """
+    total_before = sum(populations)
+    result = [int(p) for p in populations]
+    caps = [int(max_density_per_km2 * area) for area in areas_km2]
+    converged = False
+    for _ in range(_MAX_DENSITY_REDISTRIBUTION_PASSES):
+        by_district: dict[str, list[int]] = {}
+        for i, district_id in enumerate(district_ids):
+            by_district.setdefault(district_id, []).append(i)
+
+        over: set[int] = set()
+        any_change = False
+        for idxs in by_district.values():
+            district_over = [i for i in idxs if result[i] > caps[i]]
+            if not district_over:
+                continue
+            over.update(district_over)
+            recipients = [i for i in idxs if i not in district_over and result[i] < caps[i]]
+            recipient_weights = [float(result[i]) for i in recipients]
+            if sum(recipient_weights) <= 0:
+                # no headroom anywhere in the district: leave these cells uncapped rather than
+                # discarding the excess population.
+                continue
+            excess = sum(result[i] - caps[i] for i in district_over)
+            for i in district_over:
+                result[i] = caps[i]
+            shares = _largest_remainder_shares(excess, recipient_weights)
+            for i, share in zip(recipients, shares, strict=True):
+                result[i] += share
+            any_change = True
+        if not any_change:
+            converged = True
+            break
+    if not converged and over:
+        logger.warning(
+            "cap_population_density: %d cell(s) still over the density cap after %d "
+            "redistribution passes (no headroom anywhere in their district)",
+            len(over),
+            _MAX_DENSITY_REDISTRIBUTION_PASSES,
+        )
+    assert sum(result) == total_before, "cap_population_density must conserve total population"
+    return result
 
 
 def _cell_local_index(cell_id: str) -> int:

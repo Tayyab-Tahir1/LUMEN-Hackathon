@@ -222,22 +222,41 @@ def fetch_with_bbox_fallback(
         return fetch_overpass(query_builder(smaller), cache_path, bbox=smaller), smaller
 
 
+def _try_mirrors_once_each(
+    query: str, cache_path: Path, bbox: tuple[float, float, float, float]
+) -> dict[str, Any] | None:
+    """One single attempt per mirror (no backoff sleep) against `bbox`; `None` if all fail.
+
+    Buildings is the heaviest query, so it never burns the full backoff-retry budget per mirror
+    the way `fetch_with_bbox_fallback` does -- but it does check every mirror before shrinking the
+    bbox, since a mirror-specific outage (not a genuinely oversized query) is a common failure mode.
+    """
+    for url in OVERPASS_URLS:
+        try:
+            return fetch_overpass_once(query, cache_path, url=url, bbox=bbox)
+        except (httpx.HTTPError, OverpassResponseError, json.JSONDecodeError) as exc:
+            logger.warning("residential buildings: mirror %s failed on bbox %s (%s)", url, bbox, exc)
+    return None
+
+
 def fetch_buildings_with_fallback(
     bbox: tuple[float, float, float, float], cache_path: Path
 ) -> tuple[dict[str, Any], tuple[float, float, float, float]]:
-    """Buildings query is the heaviest fetch: try the full bbox once (90s), then fall back once
-    to a smaller bbox (also a single attempt) rather than burning the full retry budget on a
-    query that is likely to time out at full size regardless of which mirror answers it.
+    """Buildings query is the heaviest fetch: cycle every mirror once on the full bbox (90s each,
+    no backoff sleep) before falling back to a smaller bbox (also cycling every mirror once)
+    rather than burning the full retry budget on one mirror, or shrinking before trying mirrors
+    that might simply be having a bad day.
     """
-    try:
-        data = fetch_overpass_once(build_residential_buildings_query(bbox), cache_path, bbox=bbox)
+    data = _try_mirrors_once_each(build_residential_buildings_query(bbox), cache_path, bbox)
+    if data is not None:
         return data, bbox
-    except (httpx.HTTPError, OverpassResponseError, json.JSONDecodeError) as exc:
-        smaller = shrink_bbox(bbox)
-        logger.warning(
-            "residential buildings: full-bbox single attempt failed (%s); falling back to smaller bbox %s",
-            exc,
-            smaller,
-        )
-        data = fetch_overpass_once(build_residential_buildings_query(smaller), cache_path, bbox=smaller)
+
+    smaller = shrink_bbox(bbox)
+    logger.warning(
+        "residential buildings: every mirror failed on the full bbox; falling back to smaller bbox %s",
+        smaller,
+    )
+    data = _try_mirrors_once_each(build_residential_buildings_query(smaller), cache_path, smaller)
+    if data is not None:
         return data, smaller
+    raise RuntimeError("residential buildings: every mirror failed on both the full and shrunk bbox")

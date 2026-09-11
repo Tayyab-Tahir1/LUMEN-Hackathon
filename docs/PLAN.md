@@ -375,6 +375,9 @@ Run by the supervisor before any session is called done:
    commands itself, fixes or sends follow-ups, updates `docs/PROGRESS.md`, and commits only when asked.
 5. Two workers in parallel (S8) only on disjoint directories (`sim/` vs `web/`); supervisor integrates.
 6. Tayyab never needs to manage workers beyond opening/closing the terminals.
+7. **One fresh worker session per plan session** (Tayyab's rule, 2026-09-08): never reuse a worker across sessions.
+   Name workers `lumen-s<N>-<role>` (e.g. `lumen-s3-opt`, `lumen-s5-web`). When a session's work is accepted, the
+   supervisor STOPS and gives Tayyab the exact `claude -n ...` command for the next worker before dispatching anything.
 
 ## 12. On-site playbook (docs/ONSITE.md, written in S10)
 - Baseline slide: problem (city crisis centres cannot see which critical services survive a blackout or use

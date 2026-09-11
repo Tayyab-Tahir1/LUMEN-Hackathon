@@ -28,9 +28,11 @@ from lumen_sim.data.osm_fetch import (
 )
 from lumen_sim.data.osm_parse import parse_building_points, parse_districts, parse_poi_sites
 from lumen_sim.data.partition import (
+    MAX_POPULATION_DENSITY_PER_KM2,
     assign_group_ids,
     assign_points_to_cells,
     build_edges,
+    cap_population_density,
     connect_components,
     grid_partition,
 )
@@ -194,11 +196,34 @@ def build_snapshot(city: str, from_cache: bool = False) -> dict[str, Any]:
     total_building_count = sum(building_count_by_cell_idx.values())
     calibration = (target_population / total_building_count) if total_building_count else 0.0
 
+    # D-density: a cell's raw building-derived estimate can occasionally land at an implausible
+    # density purely from where the sampled building points fell; redistribute any excess above
+    # MAX_POPULATION_DENSITY_PER_KM2 to other cells in the same district before the absolute
+    # MAX_POPULATION_ESTIMATE backstop below -- see docs/DATA.md.
+    raw_populations = [
+        round(building_count_by_cell_idx.get(i, 0) * calibration) for i in range(len(all_raw_cells))
+    ]
+    density_capped_populations = cap_population_density(
+        raw_populations,
+        areas_km2=[c["area_km2"] for c in all_raw_cells],
+        district_ids=[c["district_id"] for c in all_raw_cells],
+    )
+    density_capped_cell_count = sum(
+        1
+        for before, after in zip(raw_populations, density_capped_populations, strict=True)
+        if after != before
+    )
+    if density_capped_cell_count:
+        logger.info(
+            "%d cell(s) capped at %.0f people/km2 and redistributed within their district",
+            density_capped_cell_count,
+            MAX_POPULATION_DENSITY_PER_KM2,
+        )
+
     cells: list[Cell] = []
     clipped_cell_count = 0
     for i, raw_cell in enumerate(all_raw_cells):
-        building_count = building_count_by_cell_idx.get(i, 0)
-        population = round(building_count * calibration)
+        population = density_capped_populations[i]
         if population > MAX_POPULATION_ESTIMATE:
             clipped_cell_count += 1
             population = MAX_POPULATION_ESTIMATE
@@ -295,6 +320,7 @@ def build_snapshot(city: str, from_cache: bool = False) -> dict[str, Any]:
         "sites_dropped_unassignable": dropped_unassignable,
         "population_total": sum(c.population_estimate for c in cells),
         "population_clipped_cells": clipped_cell_count,
+        "population_density_capped_cells": density_capped_cell_count,
         "fetched_buildings_bbox": fetched_buildings_bbox,
     }
 
@@ -324,7 +350,11 @@ def main() -> None:
     print(f"  sites dropped unassignable (>{snap_m:.0f}m from any cell): {dropped_unassignable}")
     population_total = summary["population_total"]
     clipped_cells = summary["population_clipped_cells"]
-    print(f"  population total: {population_total} (clipped cells: {clipped_cells})")
+    density_capped = summary["population_density_capped_cells"]
+    print(
+        f"  population total: {population_total} "
+        f"(clipped cells: {clipped_cells}, density-capped: {density_capped})"
+    )
     print(f"  buildings fetch used bbox: {summary['fetched_buildings_bbox']}")
 
 

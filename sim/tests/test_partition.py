@@ -6,6 +6,7 @@ from lumen_sim.data.partition import (
     assign_group_ids,
     assign_points_to_cells,
     build_edges,
+    cap_population_density,
     connect_components,
     grid_partition,
 )
@@ -182,6 +183,55 @@ def test_assign_points_to_cells_inside_boundary_and_far():
     assert assignments[0] == 0
     assert assignments[1] in (0, 1)
     assert assignments[2] is None
+
+
+def test_cap_population_density_leaves_cells_under_cap_unchanged():
+    result = cap_population_density(
+        populations=[1000, 2000], areas_km2=[1.0, 1.0], district_ids=["d", "d"], max_density_per_km2=15_000
+    )
+    assert result == [1000, 2000]
+
+
+def test_cap_population_density_caps_and_redistributes_within_district():
+    # cell 0 is over cap (30000 people / 1.5 km2 = 20000/km2 > 15000/km2 cap -> cap at 22500);
+    # the 7500 excess must move to cell 1 (same district), leaving the city/district total intact.
+    result = cap_population_density(
+        populations=[30_000, 5_000], areas_km2=[1.5, 10.0], district_ids=["pirita", "pirita"],
+        max_density_per_km2=15_000,
+    )
+    assert result[0] == 22_500
+    assert result[1] == 5_000 + 7_500
+    assert sum(result) == 35_000
+
+
+def test_cap_population_density_does_not_move_population_across_districts():
+    result = cap_population_density(
+        populations=[30_000, 5_000], areas_km2=[1.5, 10.0], district_ids=["pirita", "kesklinna"],
+        max_density_per_km2=15_000,
+    )
+    # no room in pirita alone -> excess stays on the capped cell rather than crossing districts
+    assert result[0] == 30_000
+    assert result[1] == 5_000
+
+
+def test_cap_population_density_is_exactly_conserving_even_with_rounding_remainders():
+    # excess=100 split across 3 recipients in proportion 1:1:1 -> 33.33 each; naive rounding
+    # (33, 33, 33) would silently lose 1 person. Largest-remainder must place it deterministically.
+    populations = [10_100, 100, 100, 100]
+    areas_km2 = [1.0, 1.0, 1.0, 1.0]
+    district_ids = ["d", "d", "d", "d"]
+    result = cap_population_density(populations, areas_km2, district_ids, max_density_per_km2=10_000)
+    assert sum(result) == sum(populations)
+    assert result[0] == 10_000
+
+
+def test_cap_population_density_is_deterministic():
+    populations = [10_100, 100, 100, 100]
+    areas_km2 = [1.0, 1.0, 1.0, 1.0]
+    district_ids = ["d", "d", "d", "d"]
+    first = cap_population_density(populations, areas_km2, district_ids, max_density_per_km2=10_000)
+    second = cap_population_density(populations, areas_km2, district_ids, max_density_per_km2=10_000)
+    assert first == second
 
 
 def test_assign_points_to_cells_without_distance_limit_snaps_to_nearest():
