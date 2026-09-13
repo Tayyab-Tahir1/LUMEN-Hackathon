@@ -44,8 +44,19 @@ FLOOR_AREA_M2_BY_KIND: dict[str, float] = {
 _DEFAULT_FLOOR_AREA_M2 = 300.0
 
 # Kinds with no metered demand of their own in this model (opaque defence sites report no detail;
-# shelters have no baseline load until activated).
-_ZERO_DEMAND_KINDS = frozenset({"defence", "charger", "shelter", "siren_synthetic", "ester_radio"})
+# shelters have no baseline load until activated; chargers are dispatched as DER, not as load).
+_ZERO_DEMAND_KINDS = frozenset({"defence", "charger", "shelter"})
+
+# Civil-protection nodes are equipment, not floor area: an EE-ALARM siren point and an ESTER (TETRA)
+# relay each draw a small, constant, wholly-essential load -- which is exactly why both carry their
+# own battery (M4, `synth_fleet.build_t0d_backup_batteries`). A zero load here would make that
+# battery, and the T0-D survival clock it drives, meaningless. Both figures are documented
+# assumptions (an electronic siren array's standby draw; a TETRA base station with rectifiers),
+# not sourced measurements -- see docs/DATA.md.
+FIXED_ESSENTIAL_KW_BY_KIND: dict[str, float] = {
+    "siren_synthetic": 0.5,
+    "ester_radio": 3.0,
+}
 
 # kW per m^2 baseline intensity by kind. Hospital is high (24/7 clinical + HVAC load); telecom and
 # civil-protection nodes are low (equipment racks, not floor-area-driven).
@@ -262,6 +273,10 @@ def site_demand_kw(
     Shelters carry zero demand unless their id is in `activated_shelter_ids` (occupied during an
     emergency), matching the brief's "shelter = 0 until activated".
     """
+    fixed_kw = FIXED_ESSENTIAL_KW_BY_KIND.get(site.kind)
+    if fixed_kw is not None:
+        return TierDemand(fixed_kw, 0.0)
+
     if site.kind in _ZERO_DEMAND_KINDS:
         if site.kind != "shelter" or site.id not in activated_shelter_ids:
             return _ZERO_TIER_DEMAND

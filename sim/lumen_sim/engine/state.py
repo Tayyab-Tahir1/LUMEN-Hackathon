@@ -9,6 +9,7 @@ mutate DER state themselves, they only emit setpoints. See docs/ENGINE.md for th
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from lumen_sim.data.synth_loads import TierDemand
 from lumen_sim.domain import Tier
@@ -20,12 +21,14 @@ class EVClusterRuntime:
 
     id: str
     cell_id: str
-    soc_mean: float  # 0-1, before reserve/cold-derate adjustments
-    available_kwh: float  # usable energy above the reserve floor, after cold derate
+    soc_mean: float  # 0-1 SoC of the V2G pool, before reserve/cold-derate adjustments
+    available_kwh: float  # deliverable pool energy above the reserve floor, after cold derate
     available_kw_charge: float
     available_kw_discharge: float
     reserve_soc: float
     v2g_share: float
+    # share of stored energy above the reserve that can be delivered this tick (cold derate, H3)
+    extraction_factor: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,12 @@ class ForecastWindow:
     grid_import_cap_kw: tuple[float | None, ...]
 
 
+# How far a controller's DER may reach (docs/ENGINE.md, "Islanding modes"). `site_local`: each asset
+# feeds only its own host site, as behind a transfer switch -- current practice. `coordinated`:
+# dark cells pool DER across feeder islands with energised transit -- what Lumen adds.
+IslandingMode = Literal["site_local", "coordinated"]
+
+
 @dataclass(frozen=True)
 class Actions:
     """One tick's controller decision under the widened protocol.
@@ -106,3 +115,6 @@ class Actions:
     pv_curtailment_kw: dict[str, float] = field(default_factory=dict)
     alerts: tuple[tuple[str, str], ...] = ()
     tier_exempt: bool = False
+    islanding_mode: IslandingMode = "site_local"
+    # asset id -> (planned kW, applied kW): where an emitted intent departs from the optimiser's plan
+    planned_vs_applied: dict[str, tuple[float, float]] = field(default_factory=dict)

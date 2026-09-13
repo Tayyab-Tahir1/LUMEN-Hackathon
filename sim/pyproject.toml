@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: solves the full Tallinn MILP; seconds, not milliseconds"]
 
 [tool.ruff]
 line-length = 110

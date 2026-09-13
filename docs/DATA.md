@@ -278,6 +278,7 @@ headroom).
   **survival-hours** metric defined as *time until that tier's first tick with any shedding*
   (not "hours where fully served" — a single early partial shed ends a tier's survival clock even
   if it goes on to be served well afterward). This is the metric printed by the DoD run below.
+  *Superseded in S3:* survival now ends at the first **material** shortfall; see "S3 changes".
 
 ### Baselines (`lumen_sim/engine/baselines.py`)
 
@@ -347,10 +348,8 @@ The widened `Controller`/`SimState`/`Actions` protocol is documented in full in 
 - **Feeder-graph islands (C1)**: grid-down cells connected by undamaged `FeederEdge`s pool DER
   across the island (`engine/islands.py`), not just within one cell. The real DoD run below shows
   islands as large as 116 cells during the full blackout -- city-wide pooling, capped by edge
-  capacity. A cell that re-energises mid-run (staged restoration) is dropped from island
-  computation entirely, which can disconnect a still-dark cell from a genset elsewhere in the same
-  former island if the restored cell was the only path between them; see docs/ENGINE.md's "Known
-  simplifications".
+  capacity. *Superseded in S3:* restored cells now stay in the island as transit buses (see
+  "S3 changes"); previously a restored bridge cell could disconnect a dark hospital from its genset.
 - **`TallinnLineRotation` (C2)** no longer uses population as a demand proxy -- it reads the
   tick's real synthesized demand and only cuts cells once demand exceeds `grid_import_cap_kw`
   (H3), rotating which cells bear the cut every 2-hour block. `run_coldsnap.py` sets
@@ -401,6 +400,50 @@ running the gensets' full 48-72h fuel budget -- see the island-disconnection sim
 which is the honest reason, not a remaining bug in the fuel/genset model itself. Tallinn's rotation
 baseline is unaffected by gensets (uses none by design) and simply reflects the full-city hazard
 blackout at t=6h.
+
+## S3 changes (optimiser round) -- supersedes the sections above where they conflict
+
+Engine behaviour is documented in `docs/ENGINE.md`, the optimiser in `docs/MODEL.md`. Data and
+assumption changes:
+
+- **T0-D standby loads.** EE-ALARM sirens (`siren_synthetic`) draw a fixed 0.5 kW and ESTER relays
+  (`ester_radio`) 3.0 kW essential, independent of temperature and hour
+  (`synth_loads.FIXED_ESSENTIAL_KW_BY_KIND`). Before S3 they drew nothing, so the T0-D survival
+  clock never depended on their batteries. Both values are assumptions, not measurements.
+- **T0-D backup batteries** (`synth_fleet.build_t0d_backup_batteries`). Each siren/ESTER site with a
+  `backup_fuel_hours` gets a `Battery` (`backup-<site id>`): capacity = site essential peak × backup
+  hours (6 h siren, 8 h ESTER), charge/discharge rating = that peak, starting full, no cold derate.
+  In the Stepper they are UPS-style autonomous packs: they discharge into their own cell whenever it
+  is fully down, under every controller. ~44 kW of packs in total on the Tallinn snapshot.
+- **Only the V2G pool of an EV cluster is dispatchable** (S3-fixes M4). Its energy capacity is
+  `capacity_kwh_total × v2g_share` and its charge power the same share of `p_charge_kw_total`.
+  `synth_fleet` already bakes the share into `p_discharge_kw_total` (n × `v2g_share` × charger kW),
+  so nothing may multiply the discharge rating by it again; an early S3 revision did, and squared
+  the private-car share to 2.25 %. Before S3-fixes the engine and the MILP let a 15 %-V2G fleet
+  export 100 % of its stored energy.
+- **Cold hides energy from extraction; it does not shrink the pack** (S3-fixes H3). At
+  `f(T) = cold_weather_capacity_factor(T)` only `f × (energy − reserve)` can be delivered, and
+  delivering `x` kWh drains `x / (η × f)`. Charging fills to the nominal pool capacity. The engine
+  (`der_dynamics`, `storage_ops`) and the MILP (`optim/aggregation`, `optim/model`) use this one
+  convention; before, the MILP applied cold to the ceiling and the engine to the extractable energy,
+  so the plan over-stated EV energy by 1/f.
+- **EV and battery energy is integrated.** The Stepper tracks kWh per V2G pool / pack (η = 0.95 each
+  way); `EVClusterRuntime.soc_mean` and `BatteryRuntime.soc` are derived from it every tick instead of
+  staying at their static values.
+- **Asset wiring for site-local islanding.** `scenarios/assets.build_der_fleet` maps each
+  `genset-<site id>` and `backup-<site id>` to its site (`DerFleet.host_site_ids`); private EV
+  clusters are wired to their cell's residential load. Bus, van and taxi clusters have no host, so
+  they serve nothing unless a coordinated controller islands them (docs/ENGINE.md).
+- **Survival hours tolerate immaterial shortfalls.** A tier's clock stops at the first tick where its
+  city-wide essential shortfall exceeds max(1 % of its essential demand that tick, 5 kW). The strict
+  any-shortfall value is kept as `strict_survival_hours_by_tier`.
+- **The import cap is enforced for every controller.** `grid_import_cap_kw` stays 0.6 × coldest-hour
+  city-wide demand (an assumption, see S2-fixes); demand a controller leaves above it is shed by the
+  Stepper T4-first. The S2 baseline unserved figures above were computed without this and are not
+  comparable with S3 figures.
+- **Capacity gap.** At −25 °C the T0-D+T0+T1 essential demand at 08:00 (62.5 MW) exceeds all rated gensets
+  plus V2G available at that hour (56.0 MW). This is left as a finding, not tuned away; levers are in
+  `docs/MODEL.md` §10a.
 
 ## How to refresh the snapshot
 

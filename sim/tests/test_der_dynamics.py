@@ -18,8 +18,9 @@ def make_ev_cluster(**overrides) -> EVCluster:
 def test_ev_cluster_runtime_available_kwh_is_above_reserve_floor_only():
     cluster = make_ev_cluster(soc_mean=0.6, reserve_soc_mean=0.3, capacity_kwh_total=1000.0)
     runtime = ev_cluster_runtime(cluster, hour=2, temp_c=20.0)
-    # 30% of 1000kWh is above reserve, no cold derate at 20C
-    assert runtime.available_kwh == 300.0
+    # only the V2G pool is dispatchable: 30 % of its 150 kWh (15 % of 1000 kWh) is above reserve,
+    # no cold derate at 20 C
+    assert runtime.available_kwh == 45.0
 
 
 def test_ev_cluster_runtime_never_goes_negative_when_soc_below_reserve():
@@ -41,7 +42,8 @@ def test_ev_cluster_runtime_scales_power_by_hourly_availability():
     night = ev_cluster_runtime(cluster, hour=2, temp_c=20.0)
     day = ev_cluster_runtime(cluster, hour=14, temp_c=20.0)
     assert night.available_kw_charge > day.available_kw_charge
-    assert night.available_kw_charge == cluster.p_charge_kw_total * 0.8
+    # the pool's share of the plugged-in charge rating
+    assert night.available_kw_charge == cluster.p_charge_kw_total * 0.8 * cluster.v2g_share
 
 
 def test_genset_runtime_on_when_backup_needed_and_fuel_covers_min_load():

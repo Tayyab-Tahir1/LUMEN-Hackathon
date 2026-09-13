@@ -235,6 +235,37 @@ def build_resilience_centre_gensets(city: City, coldest_temp_c: float) -> tuple[
     )
 
 
+def build_t0d_backup_batteries(city: City, coldest_temp_c: float) -> tuple[Battery, ...]:
+    """M4: the battery each T0-D siren / ESTER radio node carries, as a `Battery` asset.
+
+    EE-ALARM sirens and ESTER relays are not grid-independent -- they hold hours of battery, then
+    go silent. Sizing the pack at (essential peak kW x the site's own `backup_fuel_hours`) and
+    starting it full makes that depletion fall out of the Stepper's ordinary storage SoC
+    integration rather than needing a separate timer: the pack carries its site through the first
+    hours of a blackout and the T0-D survival clock starts when it runs flat, unless EV or genset
+    capacity reaches the cell first. Sites with no `backup_fuel_hours` (resilience centres, which
+    get a genset instead) are skipped.
+    """
+    batteries: list[Battery] = []
+    for site in city.sites:
+        if site.tier is not Tier.T0D or not site.backup_fuel_hours:
+            continue
+        peak_kw = site_essential_peak_kw(site, city.id, coldest_temp_c)
+        if peak_kw <= 0:
+            continue
+        batteries.append(
+            Battery(
+                id=f"backup-{site.id}",
+                cell_id=site.cell_id,
+                capacity_kwh=peak_kw * site.backup_fuel_hours,
+                p_charge_kw=peak_kw,
+                p_discharge_kw=peak_kw,
+                soc=1.0,
+            )
+        )
+    return tuple(batteries)
+
+
 def build_pv_and_batteries(city: City) -> tuple[tuple[PV, ...], tuple[Battery, ...]]:
     """No stationary PV/battery assets are synthesised from OSM data in S2 -- placeholder for
     S8 preset authoring, kept here so callers have one place to source every DER type.

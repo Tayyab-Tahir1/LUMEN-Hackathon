@@ -1,4 +1,4 @@
-# Engine protocol (S2-fixes H1)
+# Engine protocol (S2-fixes H1, revised by S3)
 
 This is the contract the S3 MILP controller is written against. It has three parts -- `SimState`
 (now), `ForecastWindow` (near future), `Actions` (what a controller may command) -- plus the tick
@@ -11,9 +11,16 @@ class Controller(Protocol):
     def decide(self, state: SimState, forecast: ForecastWindow) -> Actions: ...
 ```
 
-`decide` is a pure function: it reads `state`/`forecast`, returns `Actions`, and never mutates
-anything. All three current-practice baselines (`TallinnLineRotation`, `ValenciaGensetsOnly`,
-`LvivGroupsDiesel`, in `engine/baselines.py`) implement it; the S3 MILP will too.
+`decide` reads `state`/`forecast` and returns `Actions`; it never mutates engine state. The three
+current-practice baselines (`TallinnLineRotation`, `ValenciaGensetsOnly`, `LvivGroupsDiesel`, in
+`engine/baselines.py`) and the S3 `optim.controller.MilpController` all implement it. The MILP
+controller keeps its own warm start and solve statistics between calls, but nothing the Stepper reads.
+
+`engine/degraded.DegradedController(inner, scada_lost_cell_ids=frozenset(), asset_cell_ids={})`
+wraps any controller. For cells in `scada_lost_cell_ids` it replays the last `Actions` it issued
+(breaker state, genset intent and level, storage setpoints of assets in those cells) instead of the
+inner controller's fresh command, and adds an `("scada_stale", cell_id)` alert. The asset-to-cell
+map is read from `SimState.der`; `asset_cell_ids` supplements it for assets not in the snapshot.
 
 ## SimState -- the current tick, ground truth
 
@@ -21,22 +28,28 @@ anything. All three current-practice baselines (`TallinnLineRotation`, `Valencia
 |---|---|
 | `tick` | 0-indexed 15-minute tick counter for this scenario run. |
 | `energised_cells` | Cells with grid power *before* this tick's controller decision -- i.e. the hazard timeline's state, not yet reduced by any proactive cut the controller is about to make. |
-| `damaged_edges` | Feeder edges (as `frozenset({a, b})` pairs) that cannot carry any power this tick, regardless of capacity. No S2 preset damages an edge; the field exists for scenarios that do (e.g. a targeted strike on a specific line). |
-| `islands` | Connected components of *de-energised* cells, linked by undamaged edges (see `engine/islands.py`) -- informational, computed over `energised_cells` before the controller's own cuts are applied. A grid-up cell is never part of an island (it doesn't need DER pooling). |
+| `damaged_edges` | Feeder edges (as `frozenset({a, b})` pairs) that cannot carry any power this tick, regardless of capacity. |
+| `islands` | Connected components of *de-energised* cells, linked by undamaged edges (`engine/islands.compute_islands`) -- informational only, computed before the controller's cuts. The Stepper's dispatch uses a different, energisation-aware grouping (see tick order step 8). |
 | `demand_by_cell` | `dict[cell_id, dict[Tier, TierDemand]]` -- this tick's real synthesized demand, essential/comfort split, for every cell. |
 | `der` | A `DerState`: every DER asset's current runtime snapshot (below). |
-| `grid_import_cap_kw` | H3: `None` means unlimited import; otherwise the city-wide ceiling on grid draw this tick. A controller must shed or dispatch DER to cover any demand above this cap even when `energised_cells` says the grid is nominally "up" -- the cap models a supply-side shortfall (e.g. a damaged transmission link), not a local outage. |
+| `grid_import_cap_kw` | `None` means unlimited import; otherwise the city-wide ceiling on grid draw this tick. The Stepper **enforces** it (step 9): demand a controller leaves above the cap is shed by the Stepper. |
 | `weather_now_c` | Outdoor temperature this tick (drives both demand and EV cold derate). |
 
 ### DerState -- runtime snapshot of every DER asset
 
-- `EVClusterRuntime`: `available_kwh` (usable energy above the reserve floor, already cold-derated), `available_kw_charge`/`available_kw_discharge` (already scaled by this hour's plug-in availability, discharge also cold-derated), `soc_mean`, `reserve_soc`, `v2g_share`.
-- `GensetRuntime`: `kw` (rated), `fuel_kwh` (remaining energy budget), `min_load_frac`, `on` (whether it actually ran *last* tick -- informational only; this tick's on/off is `Actions.genset_on`, not this field).
-- `BatteryRuntime`: `capacity_kwh`, `p_charge_kw`/`p_discharge_kw`, `soc`. No stationary batteries exist in the S2 Tallinn snapshot; the type exists for S8 preset authoring.
+- `EVClusterRuntime`: describes the cluster's **V2G pool**, the only dispatchable part of the fleet
+  (capacity `capacity_kwh_total x v2g_share`). `available_kwh` is the deliverable pool energy above
+  the reserve floor, `(energy - reserve) x extraction_factor`. `available_kw_charge` is the pool's
+  share of the plugged-in charge rating; `available_kw_discharge` is scaled by plug-in availability
+  and the cold derate. Also `soc_mean` (pool SoC, derived from the energy the Stepper tracks),
+  `reserve_soc`, `v2g_share`, and `extraction_factor` (the cold derate `f(T)`).
+- `GensetRuntime`: `kw` (rated), `fuel_kwh` (remaining energy budget), `min_load_frac`, `on`
+  (whether it actually ran *last* tick -- informational; this tick's on/off is `Actions.genset_on`).
+- `BatteryRuntime`: `capacity_kwh`, `p_charge_kw`/`p_discharge_kw`, `soc` (tracked). The Tallinn
+  presets include one synthetic backup pack per T0-D siren/ESTER site (`docs/DATA.md`).
 
-**The Stepper owns all of this state.** A controller never mutates SoC or fuel directly -- it only
-requests intents (below), and the Stepper enforces physics (fuel depletion, `min_load_frac`,
-reserve floors) when applying them.
+**The Stepper owns all of this state.** A controller only requests intents; the Stepper enforces
+fuel depletion, `min_load_frac`, reserve floors, pack energy and power limits when applying them.
 
 ## ForecastWindow -- lookahead, not ground truth
 
@@ -44,85 +57,163 @@ reserve floors) when applying them.
 ForecastWindow(ticks, demand_by_cell, temperature_c, grid_import_cap_kw)
 ```
 
-The next `min(4, remaining_ticks)` ticks' known/forecast demand, temperature and import cap --
-one hour of lookahead at 15-minute ticks. S2's three baselines are purely reactive and ignore it
-entirely; it exists so the S3 MILP (which needs lookahead to pre-position DER/EV charging ahead of
-a forecast deficit) has something to read from tick one. No PV field exists yet (S2 has no PV
-assets); EV availability lives on each cluster's own `availability_by_hour` curve on the static
-`EVCluster`, not a separate forecast field.
+The next `min(4, remaining_ticks)` ticks' demand, temperature and import cap -- one hour of
+lookahead. The baselines ignore it. The MILP extends it to its 24-72 h horizon by persistence
+(`docs/MODEL.md` §6). No PV field exists yet; EV availability lives on each `EVCluster`'s
+`availability_by_hour` curve.
 
 ## Actions -- what a controller may command
 
 ```python
 Actions(
     forced_off_cells: frozenset[str] = frozenset(),
-    der_setpoints_kw: dict[str, float] = {},   # keyed by EVCluster/Battery id, signed (negative = discharge)
-    genset_on: dict[str, bool] = {},           # keyed by Genset id -- the controller's *intent*
-    genset_level_kw: dict[str, float] = {},    # unused in S2; hook for partial-load dispatch
-    pv_curtailment_kw: dict[str, float] = {},  # unused in S2 -- no PV assets
-    alerts: tuple[tuple[str, str], ...] = (),  # unused in S2 -- no alert consumer yet
+    der_setpoints_kw: dict[str, float] = {},   # EVCluster/Battery id -> kW, negative = discharge
+    genset_on: dict[str, bool] = {},           # Genset id -> intent
+    genset_level_kw: dict[str, float] = {},    # Genset id -> partial-load level
+    pv_curtailment_kw: dict[str, float] = {},  # no PV assets in the presets yet
+    alerts: tuple[tuple[str, str], ...] = (),  # (kind, detail); e.g. solver_fallback, scada_stale
     tier_exempt: bool = False,
+    islanding_mode: "site_local" | "coordinated" = "site_local",
+    planned_vs_applied: dict[str, tuple[float, float]] = {},  # asset -> (planned kW, applied kW)
 )
 ```
 
-- `forced_off_cells` + `tier_exempt=False` (Tallinn): the whole cell is cut, joins the fully-down
-  set, and is dispatched through island pooling like any hazard-de-energised cell.
-- `forced_off_cells` + `tier_exempt=True` (Lviv): only T3/T4 demand in those cells is cut; T0-D
-  through T2 stay grid-served on a priority feeder (`engine/scheduler.EXEMPT_TIERS`). These cells
-  are dispatched cell-locally against their own genset only -- they do **not** join an island, on
-  the documented assumption that a rotation-exempt feeder and a black-start island are different
-  physical arrangements in this model.
-- `genset_on`: **intent only**. The Stepper computes the genset's actual on/off state by ANDing
-  this with whether remaining `fuel_kwh` covers at least one tick at `min_load_frac * kw` (see
-  `engine/der_dynamics.genset_runtime`) -- a controller cannot force a genset to run below its
-  floor or past empty.
-- `der_setpoints_kw`: defined for S3; no S2 baseline sets it (none of the three real-world
-  practices use EV/V2G -- that's the documented weakness the Lumen replay targets), so it is
-  always `{}` in this round.
+- `forced_off_cells` + `tier_exempt=False` (Tallinn): the whole cell is cut and joins the fully-down
+  set, dispatched like any hazard-de-energised cell under the controller's islanding mode.
+- `forced_off_cells` + `tier_exempt=True` (Lviv): only T3/T4
+  demand in those cells is cut; T0-D through T2 stay grid-served (`engine/scheduler.EXEMPT_TIERS`).
+  The cut tiers never join an island: site-locally they get only DER wired to their own sites, and
+  in coordinated mode any DER in their own cell.
+- `genset_on`: **intent only**. The actual state is this AND "remaining `fuel_kwh` covers one tick
+  at `min_load_frac * kw`" (`engine/der_dynamics.genset_runtime`).
+- `genset_level_kw`: **honoured**. An `on` genset with a level is offered at
+  `clamp(level, min_load_frac * kw, kw)`; one without a level is offered at its rating
+  (`engine/der_sources.genset_sources`).
+- `der_setpoints_kw`: negative values offer that much discharge, capped by the pack's power rating
+  and by what its deliverable energy supports over one tick; positive values charge the pack from the
+  grid, only in a grid-served cell and only up to its nominal capacity (an EV cluster's V2G pool).
+  The baselines never set it.
+- `islanding_mode`: how far this tick's DER may reach -- see "Islanding modes" below.
+- `planned_vs_applied`: informational, for the API. The MILP records the optimiser's first-tick
+  plan next to the intent it actually emitted, per genset and storage asset, so the critical-load
+  floor's overrides are visible.
+
+## Islanding modes -- the central modelling assumption
+
+Current practice and Lumen do not differ in how much DER exists -- every controller sees the same
+fleet -- but in how far that DER may reach. The Stepper takes that from `Actions.islanding_mode`
+(`engine/tick_dispatch.py`):
+
+- **`site_local`** (the default; all three baselines, and Lumen's heuristic fallback). Every DER
+  serves only the load it is wired to: a genset its host site, a UPS pack its siren or radio relay, a
+  private V2G car its own house (V2H, the cell's residential T3 load). Nothing crosses a site
+  boundary -- not to another cell, not even to another site in the same cell -- and no island is
+  formed. The asset-to-site wiring is `Stepper.asset_host_site_ids` (built from `synth_fleet`'s
+  `genset-<site>` / `backup-<site>` ids in `scenarios/assets.py`); private EV clusters are hosted
+  automatically; an unwired asset (bus depot, van fleet) serves nothing.
+- **`coordinated`** (`MilpController`). Dark cells pool DER across dispatch islands over the whole
+  undamaged feeder graph, with energised cells as transit buses, solved exactly by the min-cost
+  flow in `engine/islands.py`. An island is only energised if it has a grid-forming source -- a
+  committed genset or a discharging pack in its dark cells, or a live transit feeder -- which is
+  where the MILP's grid-forming constraint bites in execution.
+
+The physical justification: a hospital genset sits behind the hospital's automatic transfer switch
+and only ever feeds its own site; a Lviv-style diesel hub feeds its own building; nobody back-feeds a
+de-energised public feeder without a grid-forming controller, protection coordination and the DSO's
+permission, and rotation schemes do not island at all. Coordinated islanding is exactly the capability
+Lumen adds, so granting it to the baselines would erase the difference the comparison exists to
+measure. The heuristic fallback runs when no plan exists (solver failure, or SCADA loss behind
+`DegradedController`), and without a plan there is no coordinated islanding either.
 
 ## Tick order (`Stepper.run`, one iteration)
 
-1. Compute this tick's `demand_by_cell` (real synthesized demand, essential/comfort split).
-2. Compute `hazard_energised` from the scenario's `HazardEvent` timeline (`energised_cells_at_tick`).
-3. Build `state.der` fresh: `EVClusterRuntime` recomputed from each cluster's (constant, in S2)
-   `soc_mean` plus this hour's availability and this tick's cold derate; `GensetRuntime` built from
-   the *previous* tick's `genset_on` decision (informational only, see above) and current
-   `fuel_kwh`; `BatteryRuntime` passthrough.
-4. Compute `state.islands` over `hazard_energised` (pre-decision, informational).
-5. Build `ForecastWindow` (up to 4 ticks ahead).
+1. Compute this tick's `demand_by_cell`.
+2. Compute `hazard_energised` from the scenario's `HazardEvent` timeline.
+3. Build `state.der` from the Stepper's tracked state: EV cluster and battery energy (kWh, integrated
+   every tick), this hour's availability and cold derate, genset fuel.
+4. Compute `state.islands` over `hazard_energised` (informational).
+5. Build `ForecastWindow`.
 6. Call `controller.decide(state, forecast) -> actions`.
-7. Recompute genset runtimes using **this** tick's `actions.genset_on` (the authoritative on/off
-   for dispatch).
-8. Partition cells into: full-grid (energised, not cut), tier-exempt-cut (Lviv-style, cell-local
-   genset dispatch), and fully-down (hazard-down, or Tallinn-style non-exempt cut) -- the
-   fully-down set is regrouped into islands (`compute_islands`) and dispatched via
-   `allocate_island` (C1: a spanning tree of the island, greedy local-self-service-then-route-
-   surplus flow, capped by each `FeederEdge.cap_kw`).
-9. Burn genset fuel: each island/tier-exempt cell reports how much of its *own* local DER was
-   actually produced (not merely received -- a cell that exports surplus to a neighbour still
-   burns its own fuel for that export); a cell hosting several `on` gensets splits the burn
-   between them proportional to rated kW (no per-genset dispatch signal exists at cell
-   granularity in S2).
-10. Accumulate this tick's served/shed kWh (essential and comfort, per tier) into the running
-    scenario totals; essential-only shedding starts the tier's survival-hours clock.
+7. Recompute genset runtimes with **this** tick's `actions.genset_on`, and build the DER offers
+   (`engine/der_sources`): gensets at their level, storage at its discharge setpoint. Autonomous
+   backup packs (`Stepper.autonomous_backup_ids`, the T0-D siren/ESTER UPS packs) discharge into
+   their own cell whenever it is fully down, unless the controller set a setpoint for them.
+8. Dispatch (`tick_dispatch.dispatch_tick`). Cells are partitioned into full-grid (energised, not
+   cut), tier-exempt-cut and fully down (hazard-down or non-exempt cut). Full-grid cells are served
+   by the grid (`dispatch.allocate_cell`). The rest depends on the islanding mode:
+   - `site_local`: `site_local.site_local_dispatch` -- each source serves its host load in the dark
+     tiers (all tiers of a fully-down cell, T3/T4 of a tier-exempt cut), essential first. No islands.
+   - `coordinated`: tier-exempt cells draw on their own cell's DER for T3/T4
+     (`allocate_cell_partial_grid`). Fully-down cells are grouped by
+     `islands.compute_dispatch_islands`: connected components of the **whole** undamaged feeder
+     graph that contain at least one dark cell. Energised cells in a component are *transit* buses:
+     their own load stays on the grid, they offer no DER, but their undamaged ties carry flow, so a
+     genset in one dark cell can back-feed through a restored neighbour to another dark cell. An
+     island without a grid-forming source (`tick_dispatch.island_has_grid_former`) serves nothing.
+     Each island is solved exactly by `allocate_island` as one tier-weighted minimum-cost flow
+     (`networkx.network_simplex`, integer watts): every (cell, tier, phase) load is fed through the
+     ties or left unserved at its tier weight (comfort at 10 %), each tie bounded by
+     `FeederEdge.cap_kw` in both directions. Tie-break costs four orders of magnitude below the
+     cheapest unserved load (storage before diesel, local before imported, short routes before long)
+     keep the choice of producing asset stable from tick to tick.
+9. Enforce the import cap (`engine/import_cap.enforce_import_cap`). If grid draw from full-grid
+   cells and the exempt tiers of tier-exempt cells exceeds `grid_import_cap_kw`, the Stepper sheds
+   T4 comfort, T4 essential, T3 comfort, T3 essential, ... up to T0, pro rata across cells within
+   each layer, until the cap holds, and logs the tick (`logging`, INFO). This applies to every
+   controller, so unserved kWh is like-for-like.
+10. Attribute DER *production* (not receipt -- an exporting cell burns its own fuel) to assets:
+    per asset in site-local mode, per (cell, source kind) pro rata to offers in coordinated mode.
+    Burn genset fuel; drain each pack by `delivered / (eta x extraction_factor)`
+    (`storage_ops.deplete_sources`); then apply charging setpoints (`storage_ops.apply_charging`).
+11. Accumulate served/shed kWh per tier (`engine/kpi.RunTotals`), per-asset totals, and advance both
+    survival clocks.
+12. If `Stepper.run(..., on_tick=callback)` was given, build a `records.TickRecord` and pass it on.
+    `Stepper.charger_fleets` split each cluster's applied net kW across its chargers
+    (`charger_fleet.ChargerFleet.commanded`, `FAULTED` and unplugged chargers left at zero) and the
+    per-charger commands go into the record.
 
-Restoration ordering (H4) is **not** a per-tick dispatch step -- it is baked into the scenario's
-`HazardEvent.stages` at scenario-construction time (`scenarios/base.tallinn_coldsnap`), which now
-orders districts by `RestorationSequencer.restoration_order` (a district hosting a T0-D/T0 site
-comes back first) rather than raw district-id order.
+## TickRecord (`engine/records.py`, S4 prerequisite)
 
-## Known simplifications (carried into S3 deliberately, not fixed here)
+A pydantic model, one per tick; `record.model_dump_json()` is the wire format, and
+`records.collect_ticks(lambda on_tick: stepper.run(controller, n, on_tick=on_tick))` collects them.
+Every mapping is flattened into rows (no tuple or enum keys): `energised_cell_ids`,
+`forced_off_cell_ids`, `tier_exempt`, `damaged_edges`, `islands` (dark and transit cell ids),
+`cells` (served/shed essential and comfort kW per cell x tier), `der` (per asset: kind, end-of-tick
+SoC or fuel, availability, applied setpoint, genset on/level, produced and charged kW),
+`planned_vs_applied`, `charger_commands`, `alerts`, `import_cap_shed_kw`, and an empty `risk` map
+reserved for S4. `OptimSolution.to_records()` flattens a MILP schedule the same way.
 
-- Genset production/fuel-burn attribution at a multi-genset cell is a proportional-to-rating
-  split, not a real per-asset dispatch signal.
-- `allocate_island`'s tree-flow is a greedy heuristic (one path per source/sink pair on a single
-  spanning tree), not an exact multi-commodity max-flow/LP -- the S3 MILP should solve the general
-  case exactly.
-- A cell that re-energises mid-run (staged restoration) is removed from island computation
-  entirely, even if it was acting as a transit path between two still-dark cells -- a restored
-  "bridge" cell can disconnect a hospital from a still-operating genset elsewhere in the same
-  former island. Seen in the DoD run (T0 survival cuts off at 34h under Valencia/Lviv, well short
-  of the gensets' own 48-72h fuel budget) -- a real behaviour of this model, not a bug, but worth
-  the S3 MILP solving properly.
-- No S2 baseline controller ever sets `der_setpoints_kw` (EV/battery participation) -- this is the
-  documented "unused EV/V2G opportunity" the Lumen replay is meant to close, not an oversight.
+Restoration ordering is not a per-tick step -- it is baked into `HazardEvent.stages` at
+scenario construction (`scenarios/base.tallinn_coldsnap`, T0-D/T0 districts first).
+
+## ScenarioResult
+
+| Field | Meaning |
+|---|---|
+| `essential_served_kwh_by_tier` / `essential_shed_kwh_by_tier` | Essential energy per tier, after the import cap. |
+| `comfort_served_kwh_by_tier` / `comfort_shed_kwh_by_tier` | Comfort energy per tier. |
+| `survival_hours_by_tier` | Hours until the first tick at which that tier's city-wide essential shortfall is **material**: more than max(1 % of the tier's essential demand that tick, 5 kW) (`kpi.essential_shortfall_is_material`). A 3 kW telecom shortfall no longer ends a city-wide clock. The full horizon if it never happens. |
+| `strict_survival_hours_by_tier` | The previous rule: first tick with any essential shortfall at all. |
+| `import_cap_shed_kwh` / `ticks_import_cap_enforced` | Load the Stepper shed because the controller left grid draw above the cap, and on how many ticks. Zero for a controller that respects the cap. |
+| `max_island_cell_count` / `ticks_with_active_pooling` | Largest island (dark cells only) and ticks with a multi-cell island. |
+| `ev_discharged_kwh_by_fleet_type` / `battery_discharged_kwh` / `genset_fuel_kwh_used` | DER energy actually used. |
+| `produced_kwh_by_asset` / `charged_kwh_by_asset` / `fuel_kwh_used_by_genset` | The same per asset id: energy delivered to load, energy drawn from the grid, fuel burned. |
+
+`ScenarioResult.to_dict()` returns a JSON-safe dict (enum keys become strings).
+
+## Known simplifications
+
+- Genset fuel burn at a multi-genset cell is split pro rata to offer, not a real per-asset dispatch.
+- The MILP's plan is advisory: `Actions` cannot express flows, so the Stepper re-derives routing
+  from offers (exactly, per step 8). Cell-level partial comfort curtailment cannot be expressed
+  (`docs/MODEL.md` §10).
+- A transit cell's feeder ties carry island flow on top of its own grid supply without a joint
+  thermal limit: the tie capacity bounds island flow, and the cell's grid draw is bounded only by the
+  city-wide import cap.
+- A charging setpoint's draw is not added to the cell's demand, so it does not count against the
+  import cap.
+- The import cap is city-wide; there is no per-substation or per-feeder grid limit.
+- Site-local wiring is inferred from `synth_fleet`'s asset ids; a real deployment would take it
+  from the asset register. V2H serves the cell's residential load as one aggregate, not per house.
+- In coordinated mode, a tier-exempt cut's T3/T4 draw on any DER in their own cell rather than on
+  specific sites (cell-local, not island-wide).

@@ -41,3 +41,26 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
   protocol + multi-tick test, T0-D siren/ESTER battery depletion (M4).
 - Schedule: S2 closed 3 days late (API outage + two review rounds). S3–S9 compress; S6 agent work may merge into S8.
 - Not committed.
+
+## 2026-09-11 → 09-13 — S3 (worker `lumen-s3-opt`, Opus/high/auto; follow-up + review round)
+- Built: MILP dispatch (PuLP + HiGHS) over rolling 24 h horizon, 15-min steps: tiered essential-served binaries,
+  EV clusters (V2G pool only, cold derate, reserve floor), gensets (on/off, min load, fuel budget), curtailable PV,
+  edge flows with caps, grid-forming per island, grid import cap incl. pre-charging; warm start keyed by asset id;
+  heuristic fallback; `MilpController` applying first tick; ChargerFleet disaggregation wired into the engine;
+  EV SoC integration; DegradedController retrofitted; T0-D siren/ESTER packs; exact min-cost-flow islands with
+  energised transit; **islanding modes**: site_local (all baselines + fallback: genset → own site, EV → own home)
+  vs coordinated (Lumen only) — the central modelling assumption, documented in ENGINE.md/MODEL.md §9;
+  Stepper enforces import cap for all controllers; per-tick `TickRecord` sink, `to_records()/to_dict()`, per-asset
+  totals (S4 prerequisites). docs/MODEL.md (formulation, symbols, LP-EMS eq:soc cited, benchmarks, §10 gaps,
+  §10a sizing gap).
+- Verified by supervisor: 319 tests, ruff clean; run_compare: coldsnap 72 h — Lumen T0-D 72 h (strict 11.5) vs
+  6 h; T0 72 h (strict 72) vs strict 6 h for gensets-only; T1 stays 6 h under all controllers because the city is
+  DER-short by 6.5 MW at 08:00 (gensets 50.4 + V2G 5.5 MW vs 62.5 MW essential); Lumen unserved T1 essential
+  352 MWh vs 435; T0-D 11 kWh vs 13,387. lviv_strike 24 h — strict: Lumen holds T0-D and T1 for 24 h vs 5.5 h /
+  0 h. Solve: search mean 0.43 s, max 1.1 s; build 0.13 s; 0 fallbacks.
+- Pitch implications: (1) headline = strict survival + unserved-energy deltas, tolerant rule as secondary;
+  (2) sizing gap slide: bus depot (+5.7 MW) + private V2G at 30 % (+4.0 MW) close the 6.5 MW gap → this is the
+  "what the city must buy" line; (3) site-local vs coordinated islanding is the one-sentence explanation of why
+  Lumen matters.
+- Open: departure-SoC constraint is a hook only; `restoration_tick` fuel window unset in run_compare (would give the
+  controller ground truth). Not committed.

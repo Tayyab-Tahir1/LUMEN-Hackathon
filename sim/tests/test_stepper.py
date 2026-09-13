@@ -27,7 +27,8 @@ class _AlwaysCutAndRunAllGensets:
 
     def decide(self, state, forecast):
         genset_on = {g.id: True for g in state.der.gensets}
-        return Actions(forced_off_cells=self.cut_cells, genset_on=genset_on)
+        # these tests exercise cross-site pooling, which only a coordinated controller gets
+        return Actions(forced_off_cells=self.cut_cells, genset_on=genset_on, islanding_mode="coordinated")
 
 
 class _TierExemptCut:
