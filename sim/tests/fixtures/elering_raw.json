@@ -1,0 +1,63 @@
+{
+  "system": {
+    "success": true,
+    "data": {
+      "real": [
+        {
+          "timestamp": 1789312500,
+          "production": 447.87,
+          "consumption": 715.07,
+          "losses": null,
+          "frequency": 50.0,
+          "system_balance": -267.16,
+          "ac_balance": 733.31,
+          "production_renewable": 90.54,
+          "solar_energy_production": null
+        },
+        {
+          "timestamp": 1789313400,
+          "production": 463.39,
+          "consumption": 691.43,
+          "losses": null,
+          "frequency": 49.94,
+          "system_balance": -228.09,
+          "ac_balance": 772.27,
+          "production_renewable": 100.67,
+          "solar_energy_production": null
+        }
+      ],
+      "plan": [
+        {
+          "timestamp": 1789312500,
+          "production": 411.4,
+          "consumption": 871.4,
+          "losses": 39.8,
+          "frequency": 50.0,
+          "system_balance": -460.0,
+          "ac_balance": 556.0
+        }
+      ]
+    }
+  },
+  "price": {
+    "success": true,
+    "data": {
+      "ee": [
+        {"timestamp": 1789312500, "price": 81.23},
+        {"timestamp": 1789313400, "price": 88.78}
+      ],
+      "fi": [
+        {"timestamp": 1789312500, "price": 27.99},
+        {"timestamp": 1789313400, "price": 25.75}
+      ],
+      "lv": [
+        {"timestamp": 1789312500, "price": 248.02},
+        {"timestamp": 1789313400, "price": 278.01}
+      ],
+      "lt": [
+        {"timestamp": 1789312500, "price": 248.02},
+        {"timestamp": 1789313400, "price": 278.01}
+      ]
+    }
+  }
+}

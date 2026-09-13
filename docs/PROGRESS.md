@@ -64,3 +64,34 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
   Lumen matters.
 - Open: departure-SoC constraint is a hook only; `restoration_tick` fuel window unset in run_compare (would give the
   controller ground truth). Not committed.
+
+## 2026-09-13 — S4 (worker `lumen-s4-api`, Sonnet/high/auto; one review round + two gap fixes)
+- **Owner**: worker `lumen-s4-api`; supervisor "Lumen supervisor fable". **Scope**: sim/, docs/API.md, Makefile.
+- **State**: accepted, not committed.
+- **Built**: risk/ (13 precursor signals across 6 families, Normal→Watch→Warning→Readiness→Emergency→Restoration with
+  hysteresis, degraded mode on cyber signals, 8 readiness actions with L0–L2 autonomy; wired into every preset via
+  scenarios/risk_timeline.py; CyberDegradedController substitution); kpi/ (strict+tolerant survival, unserved,
+  people-hours sheltered with dynamic shelter activation, resilience score per district, EV-owner earnings, € vs
+  diesel baseline with VoLL, CO₂ net + diesel_burned/diesel_co2 gross, capacity gap + lever breakdown for coldsnap);
+  scenarios/library.py (cyber_scada, estlink_import_cap, storm_multiday, aging_cable, chp_loss, valencia_blackout
+  with anchor numbers); powerflow/ (pandapower MV ring per district, integer parallel scaling, MV 20 kV; converges
+  on all 8 presets × 2 controllers, loadings < 61 %); data/{elering,weather}.py + snapshots in sim/data/live/;
+  api/ (REST run lifecycle, ticks, powerflow, actions, compare, cities/scenarios typed, weather, grid/live,
+  consumers personas with sha256-stable cells, capacity-gap routes with operationIds, alerts log-only, DELETE run,
+  run registry cap + LRU, rate limit, CORS env, thread-safe powerflow cache, WebSocket stream with
+  play/pause/seek/speed); `make api`; docs/API.md.
+- **Evidence** (supervisor): 486 tests pass, ruff clean; API runs reproduce S3 numbers (coldsnap strict T0-D 11.5 h,
+  T0 72 h; gap 6,489 kW with levers 5,670 / 4,042 / 108 kW); risk transitions coldsnap (12→Watch, 16→Warning,
+  20→Readiness, 24→Emergency), lviv_strike Emergency from tick 0 with 4 actions; powerflow converged with 119
+  buses at ticks 2 and 40 on lviv_strike. Review (Sonnet) caught: risk engine unwired, powerflow thread race,
+  salted persona hash, untyped /cities. Supervisor probes caught: powerflow non-convergence, lviv risk timeline
+  not escalating (ramp_precursor bug for zero-lead events), capacity-gap route naming.
+- **Merge gate**: pytest + ruff + live API lifecycle + powerflow on all presets — passed.
+- **Open / deferred**: operator actions do not re-simulate (needs interactive stepping mode; S6 agent work or S8);
+  POST /alerts logs only (S6/S7 delivery); lever breakdown only for tallinn_coldsnap; people_hours_sheltered is 0
+  on coldsnap (shelter policy threshold) → revisit in S8 presets; pandapower net is a sanity layer, not the routing
+  graph. Governance: a worker fork overstepped scope and messaged the supervisor directly; skill updated with the
+  fork-scoping rule.
+- **Schedule**: S4 closed 2 days late vs plan (13 Sep vs 11 Sep). Remaining before the 21 Sep slide: S5–S10 in 8 days
+  → S6 agent work and S8 presets may merge; S9 deploy must not slip past 18 Sep.
+- **Next**: S5 `lumen-s5-web` — design canvas, web scaffold, design tokens, authority console shell.

@@ -1,0 +1,214 @@
+# Lumen API (S4)
+
+`make api` runs `uvicorn lumen_sim.api.app:app --reload --port 8000` from `sim/`. OpenAPI schema
+at `GET /openapi.json`, interactive docs at `GET /docs` (the web app generates TS types from the
+OpenAPI schema in S5). All request/response bodies are pydantic-validated.
+
+## Endpoint table
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/health` | liveness check |
+| GET | `/cities` | `[{id, name}]` — only `tallinn` today |
+| GET | `/cities/{id}` | full twin: districts, cells, sites, edges (the domain `City` model) |
+| GET | `/scenarios` | S2/S3 presets + S4 historical case library, with narrative fields |
+| POST | `/runs` | `{scenario_id, controller_name, max_ticks?}` → `{run_id, status, n_ticks}`. Runs the `Stepper` in a background thread; `max_ticks` caps the run short of the scenario's full horizon (demo/smoke use — omit for the full horizon). Returns immediately even at the concurrency cap (see "Run registry limits" below) — the run starts life as `status: "pending"`. |
+| GET | `/runs/{id}` | `{status, ticks_completed, error?, kpis?}` — `kpis` is populated once `status == "completed"` |
+| DELETE | `/runs/{id}` | removes a run from memory regardless of status; 204 on success, 404 for an unknown id |
+| GET | `/runs/{id}/ticks/{t}` | the full `TickRecord` for tick `t` — 404 for a negative tick or an unknown run, **425 Too Early** for `t >= ticks_completed` (not computed yet) |
+| GET | `/runs/{id}/powerflow/{t}` | pandapower voltage/loading validation for tick `t`'s dispatched injections, cached per `(run_id, t)` — same 404 vs 425 split as `/ticks/{t}` |
+| GET | `/runs/{id}/capacity-gap` | the capacity-gap KPI for this run's scenario/fleet — needs no computed ticks, works even on a `"pending"`/`"running"` run |
+| GET | `/runs/{id}/actions` | `ReadinessAction`s proposed at the run's latest computed tick's risk state (`[]` before the risk engine has stepped, or for a scenario with no precursors declared), each flagged `decided` if `POST .../actions` already recorded an operator decision on it |
+| POST | `/runs/{id}/actions` | `{action_id, decision: approved\|rejected, tick, note?}` — logs an operator decision on a proposed `risk.actions.ReadinessAction`. **Does not re-simulate** (see Known limitations). |
+| POST | `/runs/{id}/cells/{cell}/shed` | logs an operator cell-shed override. **Does not re-simulate.** |
+| POST | `/runs/{id}/cells/{cell}/restore` | logs an operator cell-restore override. **Does not re-simulate.** |
+| POST | `/compare` | `{scenario_id, max_ticks?}` → `{compare_id, status, controllers}`. Runs all four controllers (`tallinn_line_rotation`, `valencia_gensets_only`, `lviv_groups_diesel`, `lumen_milp`) on an identical city/fleet/hazard timeline — the `scenarios.run_compare` comparison, as a job. |
+| GET | `/compare/{id}` | `{status, results?}` — `results` is `{controller_name: kpis}` once completed |
+| GET | `/weather/{city}` | Open-Meteo grid snapshot (`?live=true` refetches and overwrites the committed snapshot) |
+| GET | `/grid/live` | Elering system+price snapshot (`?live=true` refetches) |
+| POST | `/alerts` | `{segment, text, channel}` → logged, demo sink (no real delivery integration — out of S4 scope) |
+| GET | `/consumers/{persona}` | synthetic PWA persona data — `family_kesklinn`, `ev_owner_lasnamae`, `prosumer_pirita` |
+| GET | `/scenarios/{id}/capacity-gap` | the capacity-gap KPI for a scenario with **no run required at all** — builds a fresh `ScenarioContext` and returns instantly, the number a pitch slide should hit instead of waiting on a multi-minute MILP run |
+| WS | `/runs/{id}/stream` | tick playback, see below |
+
+Every POST endpoint is rate-limited: 20 requests / 10s per client IP (`lumen_sim/api/rate_limit.py`,
+in-memory, single-process — matching the brief's "simple in-memory" scope).
+
+## Run registry limits (`lumen_sim/api/runs.py`)
+
+Three demo-scope limits keep a single process from being overwhelmed:
+
+1. **Concurrency cap.** At most `MAX_CONCURRENT_RUNS = 2` runs actually execute (build a `Stepper`,
+   possibly solve a MILP) at once, enforced with a `threading.Semaphore(2)`. `POST /runs` still
+   returns immediately regardless — only the run's own background thread waits on the semaphore
+   before doing real work. A run created while both slots are taken starts life as
+   `status: "pending"` and flips to `"running"` once it acquires a slot.
+2. **In-memory run cap.** At most `MAX_RUNS = 20` runs are kept in memory. Creating a 21st evicts
+   the least-recently-created run that is already `"completed"` or `"failed"` — a `"pending"` or
+   `"running"` run is never evicted. If every run currently in the registry is still live, the
+   registry is allowed to briefly exceed `MAX_RUNS` rather than drop in-flight work.
+3. **Explicit deletion.** `DELETE /runs/{id}` removes a run from memory on request (204 on success,
+   404 for an unknown id), regardless of its status.
+
+## OpenAPI operation IDs
+
+Every REST route declares an explicit, short `operation_id` (e.g. `create_run`, `get_run_tick`,
+`delete_run`) so `openapi-typescript`'s generated TS client gets stable, readable function names
+instead of FastAPI's auto-generated ones. WebSocket routes (`/runs/{id}/stream`) are exempt:
+`APIRouter.websocket()` has no `operation_id` parameter and WebSocket endpoints are not part of the
+OpenAPI schema in the first place.
+
+## KPI JSON shape (`GET /runs/{id}` and each `/compare/{id}` result)
+
+Built by `lumen_sim.kpi.compute_kpis`, on top of `ScenarioResult.to_dict()` (not re-derived):
+
+- `survival_hours_by_tier` / `strict_survival_hours_by_tier` — **both** the material-shortfall and
+  any-shortfall survival clocks per tier, per the S4 addendum.
+- `essential_served_kwh_by_tier`, `essential_shed_kwh_by_tier`, `comfort_served_kwh_by_tier`, `comfort_shed_kwh_by_tier`
+- `ev_discharged_kwh_by_fleet_type`, `battery_discharged_kwh`, `genset_fuel_kwh_used`
+- `import_cap_shed_kwh`, `ticks_import_cap_enforced`, `max_island_cell_count`, `ticks_with_active_pooling`
+- `people_hours_sheltered`, `resilience_score_by_district` (0-100 per district id)
+- `ev_owner_earnings_eur`, `cost_eur` (fuel + value-of-lost-load vs a diesel-only cost baseline), `co2_avoided_kg`
+- `diesel_burned_kwh`, `diesel_co2_kg` — see "Net vs gross CO2" below
+- `capacity_gap`: `{worst_hour, demand_kw, gensets_kw, v2g_kw, backup_packs_kw, gap_kw, levers}` —
+  the docs/MODEL.md §10a pitch number, computed fresh per scenario/fleet (not hardcoded). Also
+  available standalone, without running a full simulation, via `GET /runs/{id}/capacity-gap` and
+  `GET /scenarios/{id}/capacity-gap` (see the endpoint table above). `levers` is the §10a lever
+  breakdown (`[{label, added_kw, closes_gap_alone}]`) when it's been worked out for this scenario
+  (`tallinn_coldsnap` today — see "Known limitations"), `null` otherwise.
+
+### Net vs gross CO2: `co2_avoided_kg` vs `diesel_co2_kg`
+
+`co2_avoided_kg` is a **net** figure: V2G/battery energy displacing grid draw, minus the emissions
+from the gensets' own diesel burn. In a diesel-heavy scenario this net number can look flattering
+even when a lot of diesel was actually burned, because the displacement credit outweighs it in the
+subtraction. `diesel_co2_kg` (`diesel_burned_kwh(result) * DIESEL_EMISSION_KG_PER_KWH`) is the
+**gross**, diesel-only emissions figure — no netting against anything. Report both together so a
+pitch can't show only the flattering net number while hiding how much diesel was actually burned.
+
+## `TickRecord` (per-tick, `GET /runs/{id}/ticks/{t}` and the WebSocket stream)
+
+Extends the S3 shape (`engine/records.py`) with:
+
+- `risk` — populated for every one of the 8 case-library presets, not just as a schema stub:
+  `scenarios/risk_timeline.py`'s `risk_signals_by_tick(scenario_id, scenario, n_ticks)` declares a
+  per-scenario set of `PrecursorSignal`s (cold-snap severity ramps, cyber-recon indicators,
+  cable-aging trend, import-cap pressure, etc.) that `Stepper` steps through its
+  `RiskStateMachine` every tick. Shape: `{"state": <ordinal 0-5, see
+  lumen_sim.risk.state_machine.RiskState>, "degraded_mode": 0.0|1.0, "signal:<id>": <severity
+  ordinal 0-4>, ...}`. `{}` only for a preset with no `PRECURSOR_SPECS` entry (there are none among
+  the 8 today — every preset has at least one signal family).
+- `islanding_mode` — `"site_local"` (baseline controllers) or `"coordinated"` (`MilpController`
+  only), taken directly from that tick's `Actions.islanding_mode`. This is "the central modelling
+  assumption" the S4 addendum asked to make visible per-tick rather than only at the run level.
+- `activated_shelter_ids` — the shelter site ids `Stepper`'s risk-driven policy switched on for
+  this tick (see "Dynamic shelter activation" below); `[]` when risk state is `normal` or a
+  scenario has no shelters.
+
+Also present per addendum: `islands` (dark vs transit cells), `planned_vs_applied` (MILP plan vs
+Stepper-applied intent, per asset).
+
+## Cyber-degraded mode (`cyber_scada` preset)
+
+`risk.degraded_mode` isn't just a reported number — for `cyber_scada` specifically it changes what
+actually runs. `api/runs.py`'s `wrap_for_risk()` wraps the requested controller in a
+`CyberDegradedController`: each tick it checks `lumen_sim.risk.state_machine.degraded_mode(signals)`
+(true once the cyber-family precursor reaches `WARNING`) and switches from the requested
+controller's own decisions to a `DegradedController`-wrapped baseline that freezes/replays
+last-known commands for the SCADA-lost cells — modelling an operator losing remote control of the
+affected feeder mid-run, not just a KPI penalty applied after the fact. `library.py`'s
+`CYBER_SCADA_LEAD_H = 2` gives the precursor a 2-hour ramp before the trigger tick, so
+`risk.degraded_mode == 0.0` for the first 8 ticks and flips to `1.0` at and after the attack. Every
+other preset's `wrap_for_risk()` call is a no-op — this per-tick controller substitution is
+`cyber_scada`-specific, not a general risk-engine feature.
+
+## Dynamic shelter activation (M4)
+
+`Stepper._dynamic_shelter_activation` turns on a scenario's designated shelter sites once the risk
+state crosses `readiness` (ordinal 3) or worse, rather than having them on for the whole run or
+requiring a manual override — modelling a readiness action a district actually takes ahead of the
+hazard (open the cold-weather shelter, staff it, point people there) instead of it being available
+from tick zero. Once active for a district, a shelter stays active for the rest of the run (no
+flapping back off on a transient state dip). `demand_by_cell` folds each active shelter's expected
+occupant load into that cell's demand for `people_hours_sheltered` and `resilience_score_by_district`
+to reflect actual, not hypothetical, occupancy.
+
+## WebSocket playback protocol (`/runs/{id}/stream`)
+
+Server sends one JSON `TickRecord` per delivered tick, in order, at `0.25s / speed` intervals
+(`speed` default `1.0`). Client control messages, sent any time as JSON text frames:
+
+```json
+{"action": "play"}
+{"action": "pause"}
+{"action": "seek", "tick": 42}
+{"action": "speed", "value": 4.0}
+```
+
+The server sends `{"event": "end", "status": "completed"|"failed"}` once every tick a finished run
+produced has been delivered, then the connection is left open for the client to close.
+
+## Snapshots vs live
+
+`lumen_sim.data.elering.fetch()` and `lumen_sim.data.weather.fetch()` load the committed snapshot
+under `sim/data/live/` by default — no network call, safe for tests and offline demo. Passing
+`?live=true` on `/weather/{city}` or `/grid/live` (or calling `fetch(..., live=True)` directly)
+refetches from the real Elering/Open-Meteo APIs and **overwrites** the committed snapshot file.
+`sim/tests/` never sets `live=True` — every client test parses a recorded fixture.
+
+## Known limitations (S4 scope)
+
+- **Operator actions/overrides don't re-simulate.** `POST /runs/{id}/actions` and the cell
+  shed/restore endpoints log an audit-trail decision but a run's ticks are computed once, in full,
+  when `POST /runs` is called. Feeding an approved action or override back into a live,
+  re-solving run needs an interactive per-tick stepping mode (the `Stepper` currently only exposes
+  a batch `run(controller, n_ticks, on_tick=...)`) — future work, flagged rather than faked.
+- **`POST /alerts` does not deliver anything.** No PWA push/SMS/cell-broadcast/radio integration
+  exists yet; the endpoint validates and logs, matching the brief's scope for this session.
+- **The capacity-gap lever breakdown** (`levers`: bus depot, private V2G 30%, water-works gensets —
+  docs/MODEL.md §10a, `lumen_sim.kpi.capacity_gap.LEVER_BREAKDOWNS`) is static reference data keyed
+  by scenario id, present only for `tallinn_coldsnap` today (`null` for every other scenario,
+  including `lviv_strike`, which has a worked base number but no lever table) — exposed "where
+  known" rather than fabricated. The base `capacity_gap` numbers (`worst_hour`, `demand_kw`,
+  `gensets_kw`, `v2g_kw`, `backup_packs_kw`, `gap_kw`) *are* computed fresh for whatever
+  scenario/fleet a run uses.
+- **The pandapower powerflow network** (`lumen_sim.powerflow`) is a synthetic MV/LV feeder built
+  from cell centroids and district membership, not the engine's real `FeederEdge` graph — it
+  sanity-checks whether a tick's already-decided served kW/DER injections are physically
+  plausible (voltage/thermal limits), not the engine's routing itself (see
+  `lumen_sim/powerflow/network.py`'s module docstring).
+
+## Powerflow sizing and convergence (H1)
+
+Every district's MV ring and each cell's LV transformer are sized off that district/cell's actual
+peak served load (`estimate_cell_peak_kw`, evaluated at `REFERENCE_PEAK_TEMP_C = -25.0` on
+`REFERENCE_PEAK_TIME`), not a fixed nameplate size — a naive fixed 0.4 MVA trafo / 0.315 kA MV
+cable badly undersizes the ~19-43 MW some `lviv_strike`/cold-snap cells actually serve. Scaling is
+done by **integer parallel element count** (`_trafo_parallel_count`, `_mv_parallel_count`, both
+`math.ceil`-rounded) via pandapower's `parallel=N` on `create_transformer_from_parameters` /
+`create_line_from_parameters` — never by continuously rescaling one element's own impedance, which
+drives per-unit impedance toward zero at extreme scale ratios and leaves Newton-Raphson
+ill-conditioned (confirmed via `pandapower.diagnostic()`'s `impedance_values_close_to_zero`).
+Cells whose peak exceeds `MV_DIRECT_CONNECT_KW = 1000.0` skip the LV step-down entirely and
+connect straight to the MV bus, matching how an unusually large real load (a hospital, a water
+plant) is actually fed. `MV_KV` is `20.0` (not the more common `10.0`) specifically so that
+transporting the same power draws half the current and produces a quarter of the percentage
+voltage drop — needed to clear the <0.9 p.u. threshold at the tail of long radial MV chains during
+cold-snap peak demand. Verified result: all 8 case-library presets, both `MilpController` and a
+baseline controller, converge with an empty violation list on a fully-energised tick (min p.u.
+0.94-1.04, max loading 17-60%, both comfortably inside the <0.9/>1.1 p.u. and <80%-loading design
+targets) — see `sim/tests/test_powerflow_presets.py`.
+
+## Thread safety (H3)
+
+`PowerflowCache.get_or_compute` (`lumen_sim/powerflow/validate.py`) wraps its
+check-cache/compute/store sequence in a single `threading.Lock`, so two FastAPI threadpool workers
+hitting `GET /runs/{id}/powerflow/{t}` for the same `(run_id, t)` at once can't both miss the cache
+and run pandapower's (not thread-safe) solver concurrently on the same shared `PowerNetwork`. The
+lock is deliberately global rather than per-key — simple and correct is preferred over per-key
+striping at this scale (a handful of concurrent demo requests, not a production multi-tenant load).
+See `sim/tests/test_api_powerflow_concurrency.py` for a real concurrent-request regression test.
+- **Consumer personas are synthetic**, grounded in the real Tallinn twin (cell/group assignment)
+  and real live feeds (spot price, irradiance) but there is no per-household smart-meter data in
+  this project — see `lumen_sim/api/personas.py`'s module docstring for exactly which parts are
+  real vs illustrative.

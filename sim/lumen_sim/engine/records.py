@@ -79,6 +79,7 @@ class TickRecord(BaseModel):
     energised_cell_ids: list[str]  # the hazard timeline's grid state, before controller cuts
     forced_off_cell_ids: list[str]
     tier_exempt: bool
+    islanding_mode: Literal["site_local", "coordinated"] = "site_local"
     damaged_edges: list[list[str]]
     islands: list[IslandRecord]
     cells: list[CellTierRecord]
@@ -88,6 +89,7 @@ class TickRecord(BaseModel):
     alerts: list[AlertRecord]
     import_cap_shed_kw: float
     risk: dict[str, float] = Field(default_factory=dict)  # placeholder for S4's risk scores
+    activated_shelter_ids: list[str] = Field(default_factory=list)  # S4-fixes M4
 
 
 def collect_ticks(run: Callable[[Callable[[TickRecord], None]], object]) -> list[TickRecord]:
@@ -119,6 +121,8 @@ def build_tick_record(
     charged_kw_by_asset: dict[str, float],
     charger_fleets: tuple[ChargerFleet, ...],
     import_cap_shed_kw: float,
+    risk: dict[str, float] | None = None,
+    activated_shelter_ids: frozenset[str] | None = None,
 ) -> TickRecord:
     return TickRecord(
         tick=tick,
@@ -127,6 +131,7 @@ def build_tick_record(
         energised_cell_ids=sorted(energised_cells),
         forced_off_cell_ids=sorted(actions.forced_off_cells),
         tier_exempt=actions.tier_exempt,
+        islanding_mode=actions.islanding_mode,
         damaged_edges=sorted(sorted(edge) for edge in damaged_edges),
         islands=[
             IslandRecord(dark_cell_ids=sorted(i.dark), transit_cell_ids=sorted(i.transit))
@@ -160,6 +165,8 @@ def build_tick_record(
         ],
         alerts=[AlertRecord(kind=kind, detail=detail) for kind, detail in actions.alerts],
         import_cap_shed_kw=import_cap_shed_kw,
+        risk=risk or {},
+        activated_shelter_ids=sorted(activated_shelter_ids or ()),
     )
 
 

@@ -45,7 +45,7 @@ class Scenario:
     damaged_edges: frozenset[frozenset[str]] = frozenset()  # no S2 preset damages feeder edges
 
 
-def _restoration_ordered_districts(city: City) -> list:
+def restoration_ordered_districts(city: City) -> list:
     """H4: districts restore in tier-priority order (a district hosting a T0-D/T0 site comes
     back first), via the real `RestorationSequencer` -- not raw district-id order. District ids
     stand in for `RestorationSequencer.restoration_order`'s per-cell keys here since physical
@@ -74,7 +74,7 @@ def tallinn_coldsnap(city: City) -> Scenario:
     all_cell_ids = frozenset(c.id for c in city.cells)
     stages = tuple(
         frozenset(c.id for c in city.cells if c.district_id == district.id)
-        for district in _restoration_ordered_districts(city)
+        for district in restoration_ordered_districts(city)
     )
     event = HazardEvent(
         trigger_tick=COLDSNAP_BLACKOUT_START_H * TICKS_PER_HOUR,

@@ -35,6 +35,8 @@ from lumen_sim.engine.site_local import RESIDENTIAL_HOST_PREFIX, HostLoad, resid
 from lumen_sim.engine.state import DerState, ForecastWindow, SimState
 from lumen_sim.engine.storage_ops import apply_charging, deplete_sources, with_autonomous_backup
 from lumen_sim.engine.tick_dispatch import dispatch_tick
+from lumen_sim.risk.signals import PrecursorSignal
+from lumen_sim.risk.state_machine import RiskState, RiskStateMachine, degraded_mode
 
 __all__ = ["TICK_HOURS", "ScenarioResult", "Stepper"]
 
@@ -96,6 +98,11 @@ class Stepper:
     # nothing in site-local mode.
     asset_host_site_ids: dict[str, str] = field(default_factory=dict)
     charger_fleets: tuple[ChargerFleet, ...] = ()
+    # S4 risk engine (docs/PLAN.md §6.3): a scenario's precursor signals, per tick, tied to its
+    # hazard timeline (e.g. via `risk.state_machine.ramp_precursor`). Empty by default -- a
+    # scenario with no precursors wired in behaves exactly as before S4.
+    risk_signals_by_tick: dict[int, tuple[PrecursorSignal, ...]] = field(default_factory=dict)
+    risk_hysteresis_ticks: int = 4
 
     def _sites_by_cell(self) -> dict[str, list[Site]]:
         by_cell: dict[str, list[Site]] = defaultdict(list)
@@ -103,13 +110,18 @@ class Stepper:
             by_cell[site.cell_id].append(site)
         return by_cell
 
-    def demand_by_cell(self, tick: int, sites_by_cell: dict[str, list[Site]]):
+    def demand_by_cell(
+        self,
+        tick: int,
+        sites_by_cell: dict[str, list[Site]],
+        activated_shelter_ids: frozenset[str] | None = None,
+    ):
         tick_time = self.start + timedelta(minutes=TICK_MINUTES * tick)
         temp_c = self.weather_by_tick[tick]
+        shelters = self.activated_shelter_ids if activated_shelter_ids is None else activated_shelter_ids
         return {
             cell.id: cell_demand_kw(
-                cell, sites_by_cell.get(cell.id, ()), tick_time, temp_c, self.city.id,
-                self.activated_shelter_ids,
+                cell, sites_by_cell.get(cell.id, ()), tick_time, temp_c, self.city.id, shelters,
             )
             for cell in self.city.cells
         }
@@ -170,6 +182,36 @@ class Stepper:
             for fleet in self.charger_fleets
         )
 
+    @staticmethod
+    def _dynamic_shelter_activation(
+        risk_state: RiskState | None, dark_cells: frozenset[str], shelter_ids_by_cell: dict[str, list[str]]
+    ) -> frozenset[str]:
+        """S4-fixes M4: once the risk engine reaches Readiness or Emergency, activate every
+        shelter site (`Site.kind == "shelter"`) in a currently dark cell -- `dark_cells` is this
+        tick's hazard-de-energised set, known before the controller decides, so activation lags a
+        controller-forced cut by at most one tick (documented approximation). `risk_state=None`
+        (no risk engine wired) never activates dynamically, matching pre-S4 behaviour exactly."""
+        if risk_state not in (RiskState.readiness, RiskState.emergency):
+            return frozenset()
+        return frozenset(
+            site_id for cell_id in dark_cells for site_id in shelter_ids_by_cell.get(cell_id, ())
+        )
+
+    def _risk_scores(self, risk_machine: RiskStateMachine | None, tick: int) -> dict[str, float] | None:
+        """Steps `risk_machine` for this tick and flattens the result into `TickRecord.risk`'s
+        `dict[str, float]` shape: state ordinal, degraded-mode flag, and each active signal's
+        severity ordinal keyed `signal:<id>`. `None` when no risk engine is wired (default)."""
+        if risk_machine is None:
+            return None
+        signals = self.risk_signals_by_tick.get(tick, ())
+        state = risk_machine.step(tick, signals)
+        scores: dict[str, float] = {
+            "state": float(list(RiskState).index(state)),
+            "degraded_mode": 1.0 if degraded_mode(signals) else 0.0,
+        }
+        scores.update({f"signal:{s.id}": float(s.severity()) for s in signals})
+        return scores
+
     def run(
         self,
         controller: Controller,
@@ -191,12 +233,24 @@ class Stepper:
         energy_kwh.update({b.id: b.capacity_kwh * b.soc for b in self.batteries})
         previous_genset_on: dict[str, bool] = {}
         totals = RunTotals.empty()
+        risk_machine = (
+            RiskStateMachine(hysteresis_ticks=self.risk_hysteresis_ticks)
+            if self.risk_signals_by_tick else None
+        )
+        shelter_ids_by_cell: dict[str, list[str]] = defaultdict(list)
+        for site in self.city.sites:
+            if site.kind == "shelter":
+                shelter_ids_by_cell[site.cell_id].append(site.id)
 
         for tick in range(n_ticks):
             tick_time = self.start + timedelta(minutes=TICK_MINUTES * tick)
             temp_c = self.weather_by_tick[tick]
-            demand = self.demand_by_cell(tick, sites_by_cell)
             hazard_energised = energised_cells_at_tick(tick, all_cell_ids, self.hazard_events)
+            active_shelters = self.activated_shelter_ids | self._dynamic_shelter_activation(
+                risk_machine.state if risk_machine is not None else None,
+                all_cell_ids - hazard_energised, shelter_ids_by_cell,
+            )
+            demand = self.demand_by_cell(tick, sites_by_cell, active_shelters)
 
             der = self._der_state(tick_time.hour, temp_c, fuel_kwh, energy_kwh, previous_genset_on)
             state = SimState(
@@ -261,6 +315,8 @@ class Stepper:
                     produced_by_asset=dispatch.produced_by_asset, charged_kw_by_asset=charged_kw,
                     charger_fleets=self._charger_commands(dispatch.produced_by_asset, charged_kw),
                     import_cap_shed_kw=dispatch.import_cap_shed_kw,
+                    risk=self._risk_scores(risk_machine, tick),
+                    activated_shelter_ids=active_shelters,
                 ))
 
         return ScenarioResult(
