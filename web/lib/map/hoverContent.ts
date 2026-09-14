@@ -63,7 +63,7 @@ export function hoverContentFor(layerId: string | undefined, object: unknown, ct
     return siteHoverContent(object as Site);
   }
 
-  if (layerId === "sites-icons" || layerId === "fixed-markers") {
+  if (layerId === "sites-icons" || layerId === "sites-small-tier" || layerId === "sites-hit-target" || layerId === "fixed-markers") {
     const datum = object as { id: string; lon: number; lat: number };
     if (datum.id.startsWith("defence-")) {
       const cellId = datum.id.slice("defence-".length);

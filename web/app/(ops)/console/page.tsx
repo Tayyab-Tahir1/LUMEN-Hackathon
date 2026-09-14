@@ -5,7 +5,12 @@ import dynamic from "next/dynamic";
 import { TopBar } from "@/components/console/TopBar";
 import { FleetStrip } from "@/components/console/FleetStrip";
 import { BottomTabs } from "@/components/console/BottomTabs";
-import { InspectorDrawer } from "@/components/console/InspectorDrawer";
+import { Inspector } from "@/components/console/Inspector";
+import { DegradedBanner } from "@/components/console/DegradedBanner";
+import { AlertsPublisher } from "@/components/console/alerts/AlertsPublisher";
+import { usePauseAgentMutation } from "@/lib/api/agentQueries";
+import { isDegraded } from "@/lib/console/degraded";
+import { selectionKey, type Selection } from "@/lib/console/selection";
 
 // maplibre-gl + deck.gl are ~1.1MB uncompressed — dynamically imported so they only load on this
 // route, off the SSR path (both libraries touch `window` at import time).
@@ -25,6 +30,7 @@ import {
   useScenariosQuery,
   useDersQuery,
   useDeleteRunMutation,
+  useCityQuery,
 } from "@/lib/api/queries";
 import { useRunStore, selectCurrentTick } from "@/lib/store/runStore";
 import { useRunStream } from "@/lib/store/useRunStream";
@@ -61,8 +67,14 @@ export default function ConsolePage() {
   const [scenarioId, setScenarioId] = useUrlParam("scenario", DEFAULT_SCENARIO);
   const [controllerName, setControllerName] = useUrlParam("controller", DEFAULT_CONTROLLER);
   const [expanded, setExpanded] = useState(false);
-  const [selectedCellId, setSelectedCellId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [weatherHourIndex, setWeatherHourIndex] = useState(0);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  // No read endpoint exists for the agent's own paused state (see usePauseAgentMutation's docstring)
+  // — tracked optimistically here, reset to false on scenario/controller change along with the run.
+  const [agentPaused, setAgentPaused] = useState(false);
 
+  const { data: city } = useCityQuery(CITY_ID);
   const { data: scenarios } = useScenariosQuery();
   const { data: ders } = useDersQuery(CITY_ID, scenarioId);
   const createRun = useCreateRunMutation();
@@ -76,6 +88,7 @@ export default function ConsolePage() {
   const { data: runStatus } = useRunStatusQuery(runId);
   const { data: capacityGap } = useCapacityGapQuery(runId);
   const { seek } = useRunStream(runId);
+  const pauseAgentMutation = usePauseAgentMutation(runId);
 
   // Dedupe run creation: a StrictMode double-mount (or a fast scenario/controller flip before the
   // first request lands) must not fire two 288-tick MILP runs, and a slow response for an OLD
@@ -123,14 +136,16 @@ export default function ConsolePage() {
 
   const buffer = useRunStore((s) => s.buffer);
   const bufferedTicks = useMemo(() => buffer.order.map((t) => buffer.byTick[t]), [buffer]);
-  const kpis = (runStatus?.kpis ?? null) as Record<string, unknown> | null;
+  const kpis = runStatus?.kpis ?? null;
   const runCompleted = runStatus?.status === "completed";
   const horizonHours = ((runStatus?.n_ticks ?? 288) * 15) / 60;
 
   const scenarioLabel = scenarios?.find((s) => s.id === scenarioId)?.event_name ?? scenarioId;
+  const degraded = isDegraded(currentTick);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
+      {degraded && <DegradedBanner />}
       <TopBar
         scenarioLabel={scenarioLabel}
         islandingLabel={controllerName === "lumen_milp" ? "coordinated" : "site-local"}
@@ -146,7 +161,14 @@ export default function ConsolePage() {
         controllers={CONTROLLERS}
         controllerId={controllerName}
         onControllerChange={setControllerName}
+        agentPaused={agentPaused}
+        onToggleAgentPaused={() => {
+          const next = !agentPaused;
+          pauseAgentMutation.mutate(next, { onSuccess: () => setAgentPaused(next) });
+        }}
+        onOpenAlerts={() => setAlertsOpen(true)}
       />
+      {alertsOpen && <AlertsPublisher runId={runId} onClose={() => setAlertsOpen(false)} />}
       <FleetStrip
         fleet={fleet}
         gensets={gensets}
@@ -160,19 +182,16 @@ export default function ConsolePage() {
             cityId={CITY_ID}
             mode={mode}
             tick={currentTick}
+            runId={runId}
+            weatherHourIndex={weatherHourIndex}
             expanded={expanded}
             onToggleExpand={() => setExpanded((v) => !v)}
-            onSelectCell={setSelectedCellId}
-            selectedCellId={selectedCellId}
+            onSelect={setSelection}
+            selection={selection}
+            degraded={degraded}
             inspector={
-              selectedCellId ? (
-                <InspectorDrawer
-                  title={selectedCellId}
-                  breadcrumb={`Tallinn › ${selectedCellId}`}
-                  badge={mode === "emergency" ? "islanded" : "grid"}
-                  onClose={() => setSelectedCellId(null)}
-                  overview={<p className="text-console-ink-2">Cell overview — full telemetry ships in S6.</p>}
-                />
+              selection && city ? (
+                <Inspector key={selectionKey(selection)} selection={selection} city={city} tick={currentTick} runId={runId} mode={mode} degraded={degraded} onClose={() => setSelection(null)} />
               ) : undefined
             }
           />
@@ -203,6 +222,10 @@ export default function ConsolePage() {
             dispatchPlayback({ type: "seek", tick });
             seek(tick);
           }}
+          runId={runId}
+          cityId={CITY_ID}
+          weatherHourIndex={weatherHourIndex}
+          onWeatherHourChange={setWeatherHourIndex}
         />
       </div>
     </div>

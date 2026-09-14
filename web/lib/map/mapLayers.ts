@@ -1,4 +1,4 @@
-import { GeoJsonLayer, ScatterplotLayer, LineLayer, IconLayer, TextLayer } from "@deck.gl/layers";
+import { GeoJsonLayer, ScatterplotLayer, LineLayer, IconLayer, TextLayer, BitmapLayer } from "@deck.gl/layers";
 import { PathStyleExtension } from "@deck.gl/extensions";
 import type { Feature, Geometry } from "geojson";
 import type { components } from "@/lib/api/types";
@@ -6,9 +6,10 @@ import { cellFillForState, hexToRgba, MAP_COLOR, TIER_COLOR } from "@/lib/colors
 import type { CellStateMap } from "@/lib/store/selectors";
 import type { TickRecord } from "@/lib/store/ringBuffer";
 import { GRID_POINTS, DEPOTS, TRANSPORT_POINTS } from "./fixedMarkers";
-import { ATLAS_PX, markerIconUrl, arrowIconUrl, type MarkerIconSpec } from "./siteGlyphs";
-import { siteMarkerSpec, DEFENCE_SPEC, dedupeDefenceSites } from "./siteMarkerSpec";
+import { ATLAS_PX, markerIconUrl, strokeOnlyIconUrl, arrowIconUrl, type MarkerIconSpec } from "./siteGlyphs";
+import { siteMarkerSpec, smallTierMarkerSpec, DEFENCE_SPEC, dedupeDefenceSites } from "./siteMarkerSpec";
 import { allIslandFlowSegments } from "./islandFlows";
+import { idwGrid, buildWeatherCanvas, type WeatherPoint } from "./weatherRaster";
 
 type Cell = components["schemas"]["Cell"];
 type District = components["schemas"]["District"];
@@ -19,6 +20,15 @@ type IslandRecord = components["schemas"]["IslandRecord"];
 /** Marker sizes (console / expanded, px) per the "Site markers" table in docs/design/README.md. */
 const T0_ICON_SIZE = { console: 12, expanded: 15 };
 const SQUARE_ICON_SIZE = { console: 14, expanded: 17 };
+/** pharmacy/fuel/supermarket/industrial/charger: "hidden | shown at zoom ≥ 13", 10 px. */
+const SMALL_TIER_ICON_SIZE = 10;
+const SMALL_TIER_MIN_ZOOM = 13;
+/** "Hit target is at least 24 px regardless of glyph size" — a shared invisible pickable layer under
+ * every site/shelter icon, radius 12 px (24 px diameter), rather than growing the visible glyphs. */
+const HIT_TARGET_RADIUS_PX = 12;
+/** T1 shelter house glyph at expanded zoom ("stroke-only house 9 px expanded" per the site-marker
+ * table); the plain 4.4 px dot (already matching spec) stays for the unexpanded console view. */
+const SHELTER_HOUSE_ICON_PX = 9;
 
 export type MapMode = "emergency" | "normal";
 
@@ -152,36 +162,115 @@ function iconLayer(id: string, data: IconDatum[], onClick?: (d: IconDatum) => vo
   });
 }
 
+interface HitTargetDatum {
+  id: string;
+  lon: number;
+  lat: number;
+}
+
+/** Shared invisible pickable layer so every site/shelter marker has at least a 24 px hit target
+ * regardless of its visual glyph size (docs/design/README.md's "Hit target is at least 24 px"). */
+function hitTargetLayer(id: string, data: HitTargetDatum[], onClick: (siteId: string) => void) {
+  return new ScatterplotLayer<HitTargetDatum>({
+    id,
+    data,
+    pickable: true,
+    getPosition: (d) => [d.lon, d.lat],
+    getRadius: HIT_TARGET_RADIUS_PX,
+    radiusUnits: "pixels",
+    getFillColor: [0, 0, 0, 0],
+    stroked: false,
+    onClick: (info) => info.object && onClick((info.object as HitTargetDatum).id),
+  });
+}
+
 /**
- * T0 / T0-D site pictograms (real glyphs, ported from `GLYPHS` — see siteGlyphs.ts) plus T1 shelters
- * as the existing small dot. Pharmacy/fuel/supermarket/industrial/charger (zoom ≥ 13 only) are an
- * explicitly skipped follow-up this round — see the S5 round-3 report.
+ * T0/T0-D site pictograms, T1 shelters (dot at console zoom, stroke-only house at expanded zoom),
+ * and pharmacy/fuel/supermarket/industrial/charger small-tier pictograms (zoom ≥ 13 only, charger
+ * gated additionally on the Chargers layer toggle) — see the "Site markers" table in
+ * docs/design/README.md. A shared invisible hit-target layer guarantees a ≥ 24 px click/hover target
+ * for every marker here regardless of its drawn size.
  */
-export function buildSitesLayer(sites: Site[], expanded: boolean) {
+export function buildSitesLayer(sites: Site[], expanded: boolean, zoom: number, chargersEnabled: boolean, onClick: (siteId: string) => void) {
   const circleSize = expanded ? T0_ICON_SIZE.expanded : T0_ICON_SIZE.console;
   const squareSize = expanded ? SQUARE_ICON_SIZE.expanded : SQUARE_ICON_SIZE.console;
 
   const iconData: IconDatum[] = [];
+  const hitTargets: HitTargetDatum[] = [];
   for (const s of sites) {
     const spec = siteMarkerSpec(s);
-    if (spec) iconData.push({ id: s.id, lon: s.lon, lat: s.lat, spec, sizePx: circleSize });
+    if (spec) {
+      iconData.push({ id: s.id, lon: s.lon, lat: s.lat, spec, sizePx: circleSize });
+      hitTargets.push({ id: s.id, lon: s.lon, lat: s.lat });
+    }
   }
   for (const s of dedupeDefenceSites(sites)) {
     iconData.push({ id: `defence-${s.cell_id}`, lon: s.lon, lat: s.lat, spec: DEFENCE_SPEC, sizePx: squareSize });
   }
 
-  const shelters = sites.filter((s) => s.tier === "T1");
-  const shelterLayer = new ScatterplotLayer({
-    id: "sites-shelters",
-    data: shelters,
-    pickable: true,
-    getPosition: (s: Site) => [s.lon, s.lat],
-    getFillColor: hexToRgba(TIER_COLOR.T1, 0.8),
-    getRadius: 2.2,
-    radiusUnits: "pixels",
-  });
+  const smallTierIconData: IconDatum[] = [];
+  if (zoom >= SMALL_TIER_MIN_ZOOM) {
+    for (const s of sites) {
+      if (s.kind === "charger" && !chargersEnabled) continue;
+      const spec = smallTierMarkerSpec(s);
+      if (!spec) continue;
+      smallTierIconData.push({ id: s.id, lon: s.lon, lat: s.lat, spec, sizePx: SMALL_TIER_ICON_SIZE });
+      hitTargets.push({ id: s.id, lon: s.lon, lat: s.lat });
+    }
+  }
 
-  return [iconLayer("sites-icons", iconData), shelterLayer];
+  const shelters = sites.filter((s) => s.tier === "T1");
+  for (const s of shelters) hitTargets.push({ id: s.id, lon: s.lon, lat: s.lat });
+
+  const layers: unknown[] = [iconLayer("sites-icons", iconData), iconLayer("sites-small-tier", smallTierIconData)];
+
+  if (expanded) {
+    layers.push(
+      new IconLayer<Site>({
+        id: "sites-shelters",
+        data: shelters,
+        pickable: true,
+        getPosition: (s: Site) => [s.lon, s.lat],
+        getIcon: () => ({ id: "shelter-house", url: strokeOnlyIconUrl("shelter", TIER_COLOR.T1), width: 24, height: 24 }),
+        getSize: SHELTER_HOUSE_ICON_PX,
+        sizeUnits: "pixels",
+      }),
+    );
+  } else {
+    layers.push(
+      new ScatterplotLayer({
+        id: "sites-shelters",
+        data: shelters,
+        pickable: true,
+        getPosition: (s: Site) => [s.lon, s.lat],
+        getFillColor: hexToRgba(TIER_COLOR.T1, 0.8),
+        getRadius: 2.2,
+        radiusUnits: "pixels",
+      }),
+    );
+  }
+
+  layers.push(hitTargetLayer("sites-hit-target", hitTargets, onClick));
+  return layers;
+}
+
+const WEATHER_GRID_RESOLUTION = 96;
+
+/**
+ * Normal-mode "Weather" layer: an IDW-interpolated temperature raster over the city bbox at one hour
+ * of the 72 h forecast, rendered as a `BitmapLayer` (docs/briefs/S6-lumen-web.md item 3). `bbox` is
+ * `City.bbox`, `[west, south, east, north]` (`CITY_BBOXES` in `sim/lumen_sim/data/overpass.py`).
+ */
+export function buildWeatherRasterLayer(points: WeatherPoint[], bbox: [number, number, number, number], minTemp: number, maxTemp: number) {
+  if (points.length === 0 || typeof document === "undefined") return null;
+  const [west, south, east, north] = bbox;
+  const grid = idwGrid(points, bbox, WEATHER_GRID_RESOLUTION, WEATHER_GRID_RESOLUTION);
+  const canvas = buildWeatherCanvas(grid, WEATHER_GRID_RESOLUTION, WEATHER_GRID_RESOLUTION, minTemp, maxTemp);
+  return new BitmapLayer({
+    id: "weather-raster",
+    image: canvas,
+    bounds: [west, south, east, north],
+  });
 }
 
 /**
@@ -192,7 +281,13 @@ export function buildSitesLayer(sites: Site[], expanded: boolean) {
  * baseline flag instead of the tick's real `damaged_edges` — together the reason round 2's screenshot
  * showed nearly every feeder edge in the city as one thick uniform line).
  */
-export function buildFeederFlowsLayer(edges: FeederEdge[], cellsById: Map<string, Cell>, islands: IslandRecord[], tick: TickRecord) {
+export function buildFeederFlowsLayer(
+  edges: FeederEdge[],
+  cellsById: Map<string, Cell>,
+  islands: IslandRecord[],
+  tick: TickRecord,
+  onClick?: (a: string, b: string) => void,
+) {
   const essentialKwByCell = new Map<string, number>();
   for (const c of tick.cells) {
     essentialKwByCell.set(c.cell_id, (essentialKwByCell.get(c.cell_id) ?? 0) + c.essential_served_kw + c.essential_shed_kw);
@@ -208,6 +303,7 @@ export function buildFeederFlowsLayer(edges: FeederEdge[], cellsById: Map<string
     getColor: hexToRgba(MAP_COLOR.feederFlow, 0.95),
     getWidth: (s) => s.widthPx,
     widthUnits: "pixels",
+    onClick: onClick ? (info) => info.object && onClick(info.object.a, info.object.b) : undefined,
   });
 
   const arrows = new IconLayer({

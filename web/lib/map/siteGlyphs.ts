@@ -130,3 +130,22 @@ export function arrowIconUrl(): string {
   if (!arrowIconUri) arrowIconUri = toDataUri(ARROW_SVG);
   return arrowIconUri;
 }
+
+/**
+ * Stroke-only marker: the raw 24-grid glyph path with no background shape, for the T1 shelter house
+ * at expanded zoom (docs/design/README.md: "stroke-only house 9 px expanded" vs the plain dot used at
+ * console zoom). Own atlas size (24px, matching the glyph's native grid) since there's no background
+ * circle to pad around.
+ */
+const STROKE_ONLY_PX = 24;
+export function strokeOnlyIconUrl(kind: GlyphKind, ink: string): string {
+  const id = `stroke-only|${kind}|${ink}`;
+  const cached = iconCache.get(id);
+  if (cached) return cached;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${STROKE_ONLY_PX}" height="${STROKE_ONLY_PX}" viewBox="0 0 24 24">` +
+    `<g fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GLYPHS[kind]}</g></svg>`;
+  const uri = toDataUri(svg);
+  iconCache.set(id, uri);
+  return uri;
+}

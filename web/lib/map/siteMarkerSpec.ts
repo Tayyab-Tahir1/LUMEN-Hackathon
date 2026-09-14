@@ -27,6 +27,27 @@ export function siteMarkerSpec(site: Pick<Site, "kind" | "tier" | "opaque">): Ma
   return null;
 }
 
+const SMALL_TIER_KINDS: Record<string, GlyphKind> = {
+  pharmacy: "pharmacy",
+  fuel: "fuel",
+  supermarket: "supermarket",
+  industrial: "industrial",
+  charger: "charger",
+};
+
+/**
+ * Small-tier pictogram spec (pharmacy/fuel/supermarket/industrial/charger) — "hidden | shown at zoom
+ * ≥ 13" per docs/design/README.md's site-marker table, 10 px, circle in the site's own tier colour.
+ * Returns null for any other kind (T0/T0D go through `siteMarkerSpec`, T1 shelters through the plain
+ * dot / stroke-only house). Chargers are gated separately on the Chargers layer toggle by the caller.
+ */
+export function smallTierMarkerSpec(site: Pick<Site, "kind" | "tier">): MarkerIconSpec | null {
+  const kind = SMALL_TIER_KINDS[site.kind];
+  if (!kind) return null;
+  const bg = site.tier in TIER_COLOR ? TIER_COLOR[site.tier] : TIER_COLOR.T4;
+  return { kind, shape: "circle", bg, ink: "#ffffff" };
+}
+
 /** Defence (opaque T0D) sites: rotated-square outline + star, one marker per cell — see `site_marker`'s
  * `seen_defence` dedup in build_realmap.py (several defence sites can share one cell). */
 export const DEFENCE_SPEC: MarkerIconSpec = { kind: "defence", shape: "defence", bg: TIER_COLOR.T0D, ink: TIER_COLOR.T0D };

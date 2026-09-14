@@ -29,6 +29,7 @@ function island(dark: string[], transit: string[], anchorCellId?: string): Islan
     dark_cell_ids: dark,
     transit_cell_ids: transit,
     anchor_cell_id: anchorCellId ?? dark[0] ?? transit[0] ?? "",
+    anchor_district_id: "d1",
     grid_forming_kw: 0,
     served_essential_kw: 0,
     essential_demand_kw: 0,

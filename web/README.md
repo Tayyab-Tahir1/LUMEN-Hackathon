@@ -28,8 +28,8 @@ cp .env.example .env.local   # if not already present
 - `NEXT_PUBLIC_API_URL` — the FastAPI base URL (default `http://localhost:8000`; run `make api` from
   the repo root first).
 - `NEXT_PUBLIC_OFFLINE=1` — serves the basemap from a locally cached tile set under
-  `public/basemap/` instead of the live OpenFreeMap/Esri services (see that directory's own notes —
-  the tile cache itself is not yet populated for the full Tallinn extent).
+  `public/basemap/` instead of the live OpenFreeMap/Esri services (118 tiles, zoom 10-13, populated by
+  `node scripts/fetch-basemap-tiles.mjs`).
 
 ## Scripts
 

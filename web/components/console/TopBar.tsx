@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LumenMark } from "@/components/ui/LumenMark";
 import { Badge } from "@/components/ui/Badge";
 import type { RiskState } from "@/lib/colors";
@@ -19,6 +20,9 @@ interface TopBarProps {
   controllers?: { id: string; label: string }[];
   controllerId?: string;
   onControllerChange?: (id: string) => void;
+  agentPaused?: boolean;
+  onToggleAgentPaused?: () => void;
+  onOpenAlerts?: () => void;
 }
 
 const RISK_TONE: Record<RiskState, "good" | "warn" | "serious" | "crit"> = {
@@ -45,6 +49,9 @@ export function TopBar({
   controllers,
   controllerId,
   onControllerChange,
+  agentPaused = false,
+  onToggleAgentPaused,
+  onOpenAlerts,
 }: TopBarProps) {
   const pickerClass =
     "h-[24px] rounded-[var(--radius-sm)] border border-console-line-2 bg-console-panel-2 px-1.5 text-[11px] text-console-ink";
@@ -96,7 +103,31 @@ export function TopBar({
         {formatTickClock(tick)} · tick {tick} / {maxTick}
       </span>
       <Badge label={live ? "LIVE" : "SNAPSHOT"} tone={live ? "good" : "default"} />
-      <Badge label={`Agent · ${agentAutonomy} · online`} tone="accent" />
+      {onToggleAgentPaused ? (
+        <button
+          type="button"
+          onClick={onToggleAgentPaused}
+          aria-pressed={agentPaused}
+          className="inline-flex h-[24px] items-center gap-1.5 rounded-[var(--radius-sm)] px-2 font-mono-tabular text-[11px]"
+          style={{ border: `1px solid ${agentPaused ? "var(--status-warn)" : "var(--map-feeder-flow)"}`, color: agentPaused ? "var(--status-warn)" : "var(--console-ink)" }}
+        >
+          Agent · {agentAutonomy} · {agentPaused ? "paused" : "online"}
+        </button>
+      ) : (
+        <Badge label={`Agent · ${agentAutonomy} · online`} tone="accent" />
+      )}
+      {onOpenAlerts && (
+        <button
+          type="button"
+          onClick={onOpenAlerts}
+          className="h-[24px] rounded-[var(--radius-sm)] border border-console-line-2 px-2 text-[11px] text-console-ink-2 hover:text-console-ink"
+        >
+          Publish alert
+        </button>
+      )}
+      <Link href="/replay" className="h-[24px] content-center rounded-[var(--radius-sm)] border border-console-line-2 px-2 text-[11px] text-console-ink-2 hover:text-console-ink">
+        Replay
+      </Link>
     </header>
   );
 }

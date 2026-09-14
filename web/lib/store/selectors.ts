@@ -144,8 +144,13 @@ export function gensetFleetSelector(tick: TickRecord | undefined, ders?: DerInve
     (ders?.ders ?? []).filter((r) => r.kind === "genset").map((r) => [r.asset_id, r.fuel_hours ?? Infinity]),
   );
   const fuelHours = gensets
-    .filter((d) => (d.genset_level_kw ?? 0) > 0 && d.fuel_kwh != null)
-    .map((d) => Math.min((d.fuel_kwh as number) / (d.genset_level_kw as number), ratedFuelHoursByAssetId.get(d.asset_id) ?? Infinity))
+    .map((d) => {
+      const levelKw = d.genset_level_kw ?? 0;
+      const fuelKwh = d.fuel_kwh;
+      if (levelKw <= 0 || fuelKwh == null) return null;
+      return Math.min(fuelKwh / levelKw, ratedFuelHoursByAssetId.get(d.asset_id) ?? Infinity);
+    })
+    .filter((h): h is number => h !== null)
     .sort((a, b) => a - b);
   const median = fuelHours.length ? fuelHours[Math.floor(fuelHours.length / 2)] : null;
   return { onCount: gensets.length, onKw, fuelMedianHours: median, fuelMinHours: fuelHours[0] ?? null };
@@ -217,6 +222,12 @@ export function capacityRunwaySelector(ticks: TickRecord[], ders?: DerInventoryR
 const SHORTFALL_MIN_FRACTION = 0.01;
 const SHORTFALL_MIN_KW = 5;
 
+/** `CellTierRecord.tier` is typed `string` on the wire (not the `Tier` union) — narrow with a real
+ * check instead of trusting the server sent one of the six known tiers. */
+function isTier(value: string): value is Tier {
+  return (TIER_ORDER as readonly string[]).includes(value);
+}
+
 /**
  * First-breach survival hours per tier from buffered ticks: the first tick where a tier's essential
  * shed exceeds `max(1% of that tier's essential demand, 5 kW)`, converted to hours (tick × 0.25h).
@@ -230,8 +241,8 @@ export function survivalHoursFromBufferedTicks(ticks: TickRecord[], tickHours = 
   for (const t of ticks) {
     const byTier = new Map<Tier, { served: number; shed: number }>();
     for (const c of t.cells) {
-      const tier = c.tier as Tier;
-      if (!TIER_ORDER.includes(tier)) continue;
+      if (!isTier(c.tier)) continue;
+      const tier = c.tier;
       const row = byTier.get(tier) ?? { served: 0, shed: 0 };
       row.served += c.essential_served_kw;
       row.shed += c.essential_shed_kw;

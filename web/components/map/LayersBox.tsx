@@ -20,7 +20,7 @@ interface LayersBoxProps {
 
 export function LayersBox({ toggles, onChange }: LayersBoxProps) {
   return (
-    <div className="absolute left-3 top-3 w-[150px] rounded-[var(--radius-md)] border border-console-line bg-console-panel/95 p-2.5 text-[11.5px]">
+    <div className="absolute left-3 top-3 z-10 w-[150px] rounded-[var(--radius-md)] border border-console-line bg-console-panel/95 p-2.5 text-[11.5px]">
       <div className="mb-1.5 text-[10px] tracking-wide text-console-ink-3 uppercase">Layers</div>
       <ul className="flex flex-col gap-1">
         {(Object.keys(LABELS) as (keyof MapLayerToggles)[]).map((key) => (

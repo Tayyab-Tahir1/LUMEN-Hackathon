@@ -16,7 +16,19 @@ function isReasonable(value: number | null | undefined): value is number {
 
 export function formatKw(kw: number | null | undefined): string {
   if (!isReasonable(kw)) return "—";
-  return `${Math.round(kw).toLocaleString("en-US")} kW`;
+  // `-0 || 0` normalizes negative zero to plain zero — `toLocaleString` renders -0 as "-0", which is
+  // where the dispatch table's stray "-0 kW" rows came from (S6 fix round item 7).
+  return `${(Math.round(kw) || 0).toLocaleString("en-US")} kW`;
+}
+
+/** A signed delta (e.g. dispatch applied-vs-planned): "+120 kW" / "-40 kW", but a value that rounds
+ * to zero always reads as plain "0 kW" — never "+0 kW" or the "-0 kW" that `-0 >= 0` (true in JS)
+ * would otherwise produce (S6 fix round item 7). */
+export function formatSignedKw(kw: number | null | undefined): string {
+  if (!isReasonable(kw)) return "—";
+  const rounded = Math.round(kw);
+  if (rounded === 0) return "0 kW";
+  return `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("en-US")} kW`;
 }
 
 export function formatMw(kw: number | null | undefined): string {
@@ -26,7 +38,7 @@ export function formatMw(kw: number | null | undefined): string {
 
 export function formatKwh(kwh: number | null | undefined): string {
   if (!isReasonable(kwh)) return "—";
-  return `${Math.round(kwh).toLocaleString("en-US")} kWh`;
+  return `${(Math.round(kwh) || 0).toLocaleString("en-US")} kWh`;
 }
 
 export function formatGwh(kwh: number | null | undefined): string {

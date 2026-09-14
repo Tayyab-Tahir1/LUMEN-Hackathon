@@ -15,7 +15,7 @@ type IslandRecord = components["schemas"]["IslandRecord"];
 /** cellStateSelector only reads dark_cell_ids/transit_cell_ids — the round-4 anchor/grid-forming/
  * served/essential fields are irrelevant here, just present to satisfy the type. */
 function island(dark: string[], transit: string[]): IslandRecord {
-  return { dark_cell_ids: dark, transit_cell_ids: transit, anchor_cell_id: dark[0] ?? transit[0] ?? "", grid_forming_kw: 0, served_essential_kw: 0, essential_demand_kw: 0 };
+  return { dark_cell_ids: dark, transit_cell_ids: transit, anchor_cell_id: dark[0] ?? transit[0] ?? "", anchor_district_id: "d1", grid_forming_kw: 0, served_essential_kw: 0, essential_demand_kw: 0 };
 }
 
 function baseTick(overrides: Partial<TickRecord> = {}): TickRecord {

@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { formatKw, formatMw, formatKwh, formatHours, formatPercent, formatHz, puToKv, formatTickClock } from "./format";
+import { formatKw, formatSignedKw, formatMw, formatKwh, formatHours, formatPercent, formatHz, puToKv, formatTickClock } from "./format";
 
 describe("formatKw", () => {
   it("rounds and adds thousands separators", () => {
     expect(formatKw(1634.4)).toBe("1,634 kW");
+  });
+
+  it("never shows '-0 kW' for a small negative value that rounds to zero — S6 fix round item 7", () => {
+    expect(formatKw(-0.4)).toBe("0 kW");
+    expect(formatKw(-0)).toBe("0 kW");
   });
 
   it("renders an unbounded or non-finite input as an em dash, not a raw float — S5 final round item 2", () => {
@@ -12,6 +17,25 @@ describe("formatKw", () => {
     expect(formatKw(2e6)).toBe("—");
     expect(formatKw(null)).toBe("—");
     expect(formatKw(undefined)).toBe("—");
+  });
+});
+
+describe("formatSignedKw", () => {
+  it("prefixes a sign for a nonzero delta", () => {
+    expect(formatSignedKw(120)).toBe("+120 kW");
+    expect(formatSignedKw(-40)).toBe("-40 kW");
+  });
+
+  it("formats a value that rounds to zero as plain '0 kW', never '+0 kW' or '-0 kW' — S6 fix round item 7", () => {
+    expect(formatSignedKw(0)).toBe("0 kW");
+    expect(formatSignedKw(-0)).toBe("0 kW");
+    expect(formatSignedKw(0.2)).toBe("0 kW");
+    expect(formatSignedKw(-0.2)).toBe("0 kW");
+  });
+
+  it("renders an unbounded or non-finite input as an em dash", () => {
+    expect(formatSignedKw(Infinity)).toBe("—");
+    expect(formatSignedKw(null)).toBe("—");
   });
 });
 

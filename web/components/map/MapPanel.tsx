@@ -7,7 +7,7 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import type { PickingInfo } from "@deck.gl/core";
 import type { Map as MaplibreMapInstance } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useCityQuery } from "@/lib/api/queries";
+import { useCityQuery, useWeatherQuery } from "@/lib/api/queries";
 import { initialBasemapStyle, isOfflineMode, TALLINN_CENTER, TALLINN_ZOOM } from "@/lib/map/basemap";
 import { useVerifiedVectorUpgrade } from "@/lib/map/useVerifiedVectorUpgrade";
 import {
@@ -16,6 +16,7 @@ import {
   buildSitesLayer,
   buildFeederFlowsLayer,
   buildFixedMarkersLayers,
+  buildWeatherRasterLayer,
   buildCellFeatures,
   buildDistrictFeatures,
   DEFAULT_TOGGLES_EMERGENCY,
@@ -24,12 +25,16 @@ import {
   type MapMode,
 } from "@/lib/map/mapLayers";
 import { hoverContentFor, type HoverCardContent } from "@/lib/map/hoverContent";
+import { useMapSelectionClicks } from "@/lib/map/useMapSelectionClicks";
 import { cellStateSelector, essentialServedSelector, gensetFleetSelector, fleetStripSelector } from "@/lib/store/selectors";
 import type { TickRecord } from "@/lib/store/ringBuffer";
-import { formatKw, formatMw } from "@/lib/format";
+import { asBboxTuple } from "@/lib/api/guards";
+import type { Selection } from "@/lib/console/selection";
 import { LayersBox } from "./LayersBox";
 import { MapLegend } from "./MapLegend";
 import { MapHoverCard } from "./MapHoverCard";
+import { MapPanelHeader } from "./MapPanelHeader";
+import { ProposalStack } from "@/components/console/agent/ProposalStack";
 
 function DeckOverlay({ layers, onHover }: { layers: unknown[]; onHover: (info: PickingInfo) => void }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -49,11 +54,19 @@ interface MapPanelProps {
   tick: TickRecord | undefined;
   expanded: boolean;
   onToggleExpand: () => void;
-  onSelectCell: (cellId: string | null) => void;
-  selectedCellId: string | null;
+  onSelect: (selection: Selection | null) => void;
+  selection: Selection | null;
   /** Rendered inside the map panel, below the header (top 12px / right 12px, per map-expanded.png) —
    * so it shares the same fullscreen stacking context as the map when `expanded`, per S5 fix item 7/16. */
   inspector?: React.ReactNode;
+  /** Drives the bottom-right agent proposal stack — `null` while no run is selected. */
+  runId: string | null;
+  /** Hour index (0-71) into the 72 h weather forecast, shared with the normal-mode Weather bottom
+   * tab's scrubber so both read the same hour. */
+  weatherHourIndex: number;
+  /** SCADA-lost mode — desaturates the basemap and shows a "MANUAL MODE" badge (docs/briefs/
+   * S6-lumen-web.md item 5: "switch the map to the manual-mode styling"). */
+  degraded?: boolean;
 }
 
 export function MapPanel({
@@ -62,17 +75,23 @@ export function MapPanel({
   tick,
   expanded,
   onToggleExpand,
-  onSelectCell,
-  selectedCellId,
+  onSelect,
+  selection,
   inspector,
+  runId,
+  weatherHourIndex,
+  degraded = false,
 }: MapPanelProps) {
   const { data: city } = useCityQuery(cityId);
+  const { data: weather } = useWeatherQuery(cityId);
   const [toggles, setToggles] = useState<MapLayerToggles>(() =>
     mode === "emergency" ? DEFAULT_TOGGLES_EMERGENCY : DEFAULT_TOGGLES_NORMAL,
   );
   const [togglesMode, setTogglesMode] = useState<MapMode>(mode);
   const [mapInstance, setMapInstance] = useState<MaplibreMapInstance | null>(null);
   const [mapIdle, setMapIdle] = useState(false);
+  const [zoom, setZoom] = useState(TALLINN_ZOOM);
+  const selectedCellId = selection?.kind === "cell" ? selection.id : null;
 
   // Exposed as `data-map-idle` for tooling (screenshot.mjs) to wait on instead of a blind sleep.
   useEffect(() => {
@@ -106,22 +125,35 @@ export function MapPanel({
   const cellState = useMemo(() => cellStateSelector(tick), [tick]);
   const islands = useMemo(() => tick?.islands ?? [], [tick]);
 
+  const { selectCell, selectSite, selectFeeder } = useMapSelectionClicks(mapInstance, onSelect, cellsById, sitesById);
+
+  // The IDW raster is a 96×96 canvas build — expensive enough that it must NOT redo on every tick
+  // (S6 fix round item 4). It only actually depends on the city geometry, the weather forecast and
+  // which forecast hour is selected, never on the tick-keyed simulation state below.
+  const weatherRasterLayer = useMemo(() => {
+    if (!city || !weather) return null;
+    const points = weather.points.map((p) => ({ lon: p.lon, lat: p.lat, temp: p.temperature_2m[weatherHourIndex] ?? p.temperature_2m[0] }));
+    const allTemps = weather.points.flatMap((p) => p.temperature_2m);
+    return buildWeatherRasterLayer(points, asBboxTuple(city.bbox), Math.min(...allTemps), Math.max(...allTemps));
+  }, [city, weather, weatherHourIndex]);
+
   const layers = useMemo(() => {
     if (!city) return [];
     const out: unknown[] = [];
     out.push(buildDistrictsLayer(districtFeatures));
     if (toggles.cells) {
-      out.push(buildCellsLayer(cellFeatures, cellsById, cellState, mode, popMax, selectedCellId, onSelectCell));
+      out.push(buildCellsLayer(cellFeatures, cellsById, cellState, mode, popMax, selectedCellId, selectCell));
     }
     if (toggles.flows && tick) {
-      out.push(...buildFeederFlowsLayer(city.edges, cellsById, islands, tick));
+      out.push(...buildFeederFlowsLayer(city.edges, cellsById, islands, tick, selectFeeder));
     }
     if (toggles.sites) {
-      out.push(...buildSitesLayer(city.sites, expanded));
+      out.push(...buildSitesLayer(city.sites, expanded, zoom, toggles.chargers, selectSite));
     }
     out.push(...buildFixedMarkersLayers(mode, expanded));
+    if (toggles.weather && weatherRasterLayer) out.push(weatherRasterLayer);
     return out;
-  }, [city, cellFeatures, districtFeatures, cellsById, toggles, cellState, mode, popMax, selectedCellId, islands, onSelectCell, tick, expanded]);
+  }, [city, cellFeatures, districtFeatures, cellsById, toggles, cellState, mode, popMax, selectedCellId, islands, selectCell, selectFeeder, selectSite, tick, expanded, zoom, weatherRasterLayer]);
 
   const [hover, setHover] = useState<{ x: number; y: number; content: HoverCardContent } | null>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,62 +203,42 @@ export function MapPanel({
       data-cell-count={cellCount}
       data-map-idle={mapIdle}
     >
-      <header className="flex items-center gap-2 border-b border-console-line px-3 py-2">
-        {expanded ? (
-          <div className="flex flex-wrap items-center gap-2 text-[10.5px]">
-            <span className="rounded-[var(--radius-sm)] border border-console-line-2 px-2 py-1 text-console-ink-2">
-              Essential served {formatMw(essential.servedKw)} / {formatMw(essential.totalKw)}
-            </span>
-            <span className="rounded-[var(--radius-sm)] border border-console-line-2 px-2 py-1 text-console-ink-2">
-              Islands {islands.length} · {darkCellCount} cells
-            </span>
-            <span className="rounded-[var(--radius-sm)] border border-console-line-2 px-2 py-1 text-console-ink-2">
-              Discharging {fleet.discharging} EV · {formatKw(fleet.dischargingKw)}
-            </span>
-            <span className="rounded-[var(--radius-sm)] border border-console-line-2 px-2 py-1 text-console-ink-2">
-              Gensets {gensets.onCount} on
-              {gensets.fuelMinHours !== null ? ` · fuel min ${Math.round(gensets.fuelMinHours)} h` : ""}
-            </span>
-          </div>
-        ) : (
-          <h2 className="font-mono-tabular text-[11px] font-medium tracking-wide text-console-ink-2 uppercase">
-            Resilience cells · {cellCount} cells · {districtCount} districts · pop {population.toLocaleString("en-US")}
-          </h2>
-        )}
-        <input
-          type="search"
-          placeholder="find cell / site / feeder"
-          aria-label="Find cell, site or feeder"
-          className="ml-2 h-[24px] w-[220px] rounded-[var(--radius-sm)] border border-console-line-2 bg-console-panel-2 px-2 text-[11px] text-console-ink placeholder:text-console-ink-3"
-        />
-        {!expanded && (
-          <span className="rounded-[var(--radius-sm)] border border-console-line-2 px-2 py-1 text-[10.5px] text-console-ink-2">
-            {summaryChip}
-          </span>
-        )}
-        <div className="flex-1" />
-        <button
-          type="button"
-          onClick={onToggleExpand}
-          aria-label={expanded ? "Collapse map" : "Expand map"}
-          className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-console-ink-2 hover:text-console-ink"
-        >
-          {expanded ? "⤡" : "⤢"}
-        </button>
-      </header>
-      <div className="relative min-h-0 flex-1">
+      <MapPanelHeader
+        expanded={expanded}
+        cellCount={cellCount}
+        districtCount={districtCount}
+        population={population}
+        summaryChip={summaryChip}
+        essential={essential}
+        islandCount={islands.length}
+        darkCellCount={darkCellCount}
+        fleet={fleet}
+        gensets={gensets}
+        onToggleExpand={onToggleExpand}
+      />
+      <div className="relative min-h-0 flex-1" data-degraded={degraded}>
         <MaplibreMap
-          onLoad={(e: MapEvent) => setMapInstance(e.target)}
+          onLoad={(e: MapEvent) => {
+            setMapInstance(e.target);
+            setZoom(e.target.getZoom());
+          }}
+          onZoom={(e: MapEvent) => setZoom(e.target.getZoom())}
           mapStyle={initialBasemapStyle()}
           initialViewState={{ longitude: TALLINN_CENTER[0], latitude: TALLINN_CENTER[1], zoom: TALLINN_ZOOM }}
-          style={{ width: "100%", height: "100%" }}
+          style={{ width: "100%", height: "100%", filter: degraded ? "grayscale(0.85) contrast(1.05)" : undefined }}
           attributionControl={false}
         >
           <DeckOverlay layers={layers} onHover={handleHover} />
         </MaplibreMap>
+        {degraded && (
+          <span className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-[var(--radius-sm)] border border-status-crit bg-console-panel/95 px-2 py-1 text-[10.5px] font-medium text-status-crit">
+            MANUAL MODE — SCADA link lost
+          </span>
+        )}
         <LayersBox toggles={toggles} onChange={(key, value) => setToggles((t) => ({ ...t, [key]: value }))} />
         <MapLegend mode={mode} expanded={expanded} />
         {inspector}
+        <ProposalStack runId={runId} />
         {hover && <MapHoverCard x={hover.x} y={hover.y} content={hover.content} />}
         <span className="absolute bottom-1 right-2 text-[8.5px] text-console-ink-3">
           © Esri, HERE, Garmin, OpenStreetMap contributors

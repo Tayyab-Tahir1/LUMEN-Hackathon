@@ -81,7 +81,7 @@ function LegendGlyph({ kind, shape, bg, ink }: GlyphSwatch) {
 export function MapLegend({ mode, expanded }: { mode: MapMode; expanded: boolean }) {
   const swatches = mode === "emergency" ? EMERGENCY_SWATCHES : NORMAL_SWATCHES;
   return (
-    <div className="absolute bottom-3 left-3 max-w-[300px] rounded-[var(--radius-md)] border border-console-line bg-console-panel/95 p-2.5 text-[10.5px] text-console-ink-2">
+    <div className="absolute bottom-3 left-3 z-10 max-w-[300px] rounded-[var(--radius-md)] border border-console-line bg-console-panel/95 p-2.5 text-[10.5px] text-console-ink-2">
       <ul className="flex flex-col gap-1.5">
         {swatches.map((s) => (
           <li key={s.label} className="flex items-center gap-2">

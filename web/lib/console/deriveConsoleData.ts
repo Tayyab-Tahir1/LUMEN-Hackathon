@@ -5,6 +5,7 @@ import type { CapacityRunwayPoint } from "@/components/charts/CapacityRunwayChar
 import type { SourceRow } from "@/components/console/SourceRows";
 import { defaultSourceRows } from "@/components/console/SourceRows";
 import { capacityRunwaySelector, survivalHoursFromBufferedTicks } from "@/lib/store/selectors";
+import { asNumberRecord } from "@/lib/api/guards";
 import type { components } from "@/lib/api/types";
 
 type DerInventoryResponse = components["schemas"]["DerInventoryResponse"];
@@ -35,7 +36,7 @@ export function survivalRowsFromKpis(
   bufferedTicks: TickRecord[],
   runCompleted: boolean,
 ): SurvivalRunwayRow[] {
-  const serverStrict = (kpis?.strict_survival_hours_by_tier ?? {}) as Record<string, number>;
+  const serverStrict = asNumberRecord(kpis?.strict_survival_hours_by_tier);
   const bufferedHours = survivalHoursFromBufferedTicks(bufferedTicks);
   const lastTick = bufferedTicks.at(-1);
   const streamedHours = lastTick ? lastTick.tick * TICK_HOURS : 0;

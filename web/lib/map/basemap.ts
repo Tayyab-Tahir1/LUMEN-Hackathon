@@ -23,11 +23,10 @@ export const ESRI_DARK_GRAY_STYLE: StyleSpecification = {
  * Offline demo style: the same Esri Dark Gray Base raster, but served from `web/public/basemap/`
  * instead of arcgisonline.com — selected when `NEXT_PUBLIC_OFFLINE=1`.
  *
- * KNOWN GAP (S5 fix round): this style is wired up and selectable, but the tile cache under
- * `public/basemap/{z}/{x}/{y}.png` is NOT populated for the full zoom 10-13 Tallinn extent — bulk-
- * fetching that tile set needs a verified-working outbound connection and a real time budget this
- * fix round didn't have. Flagged rather than faked; `resolveBasemapStyle` falls back to the live Esri
- * style if the offline tile cache is requested but empty.
+ * The tile cache under `public/basemap/{z}/{x}/{y}.png` is populated for the full zoom 10-13 Tallinn
+ * extent (118 tiles, ~950 KB) by `scripts/fetch-basemap-tiles.mjs` — the S5 fix round's flagged gap,
+ * closed in S6. Re-run that script if the Esri source tiles ever need refreshing; it's a one-time,
+ * online step, not part of the offline demo path itself.
  */
 export const OFFLINE_ESRI_DARK_GRAY_STYLE: StyleSpecification = {
   version: 8,

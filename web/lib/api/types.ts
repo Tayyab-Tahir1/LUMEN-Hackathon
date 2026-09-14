@@ -361,6 +361,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{run_id}/agent/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Agent Proposals */
+        get: operations["list_agent_proposals"];
+        put?: never;
+        /** Decide Agent Proposal */
+        post: operations["decide_agent_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/agent/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agent Audit */
+        get: operations["get_agent_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/agent/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause Agent
+         * @description `?resume=true` un-pauses instead -- the brief's one pause endpoint doing both, matching
+         *     `POST /runs/{id}/cells/{cell}/shed` vs `.../restore`'s pattern of a boolean flip on one run.
+         */
+        post: operations["pause_agent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent/alerts/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draft Agent Alert */
+        post: operations["draft_agent_alert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent/citizen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Agent Citizen */
+        post: operations["ask_agent_citizen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -437,6 +527,22 @@ export interface components {
             /** Decided */
             decided: boolean;
         };
+        /** AlertDraftRequest */
+        AlertDraftRequest: {
+            /** Run Id */
+            run_id: string;
+            /** Segment */
+            segment: string;
+            /** Languages */
+            languages: string[];
+            /** Brief */
+            brief: string;
+            /**
+             * Channel
+             * @default pwa_push
+             */
+            channel: string;
+        };
         /** AlertRecord */
         AlertRecord: {
             /** Kind */
@@ -472,6 +578,51 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** AuditEntry */
+        AuditEntry: {
+            /** Entry Id */
+            entry_id?: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "llm_response" | "tool_call" | "tool_refused" | "proposal_created" | "proposal_approved" | "proposal_rejected" | "budget_fallback";
+            /**
+             * At
+             * Format: date-time
+             */
+            at?: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Tool Name */
+            tool_name?: string | null;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Model */
+            model?: string | null;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Cost Usd
+             * @default 0
+             */
+            cost_usd: number;
+            /** Proposal Id */
+            proposal_id?: string | null;
+            /** Grounded */
+            grounded?: boolean | null;
         };
         /**
          * CapacityGapLever
@@ -586,6 +737,22 @@ export interface components {
             connected: boolean;
             /** Setpoint Kw */
             setpoint_kw: number;
+        };
+        /** CitizenAnswerResponse */
+        CitizenAnswerResponse: {
+            /** Grounded */
+            grounded: boolean;
+            /** Answer */
+            answer: string;
+        };
+        /** CitizenQuestionRequest */
+        CitizenQuestionRequest: {
+            /** Run Id */
+            run_id: string;
+            /** Cell Id */
+            cell_id: string;
+            /** Question */
+            question: string;
         };
         /**
          * City
@@ -902,20 +1069,31 @@ export interface components {
         };
         /**
          * IslandRecord
-         * @description One coordinated-dispatch island (empty for site-local ticks -- see `TickDispatch.islands`'s
-         *     docstring). `anchor_*`/`grid_forming_kw` identify whatever actually sets the island's
+         * @description One reported island (empty for site-local ticks -- see `TickDispatch.islands`'s docstring):
+         *     one district's share of a `tick_dispatch`-computed `DispatchIsland`
+         *     (`islands.report_islands_by_district` -- a raw feeder-graph component can legitimately span
+         *     every district once enough of the city is dark at once; the console means "a district's cells
+         *     behind one grid-forming anchor" by "island", not "one connected component", see docs/ENGINE.md).
+         *     `anchor_*`/`grid_forming_kw` identify whatever actually sets that district slice's
          *     voltage/frequency reference this tick (`tick_dispatch.island_has_grid_former`'s same two
-         *     cases):
+         *     cases, evaluated within the district):
          *
          *     - A live transit cell ties the island back to the grid -- `anchor_cell_id` is that transit
          *       cell (lexicographically smallest, for determinism), `anchor_asset_id` is `None` (there is no
-         *       single DER asset forming it) and `grid_forming_kw` is `0.0`.
+         *       single DER asset forming it) and `grid_forming_kw` is `0.0`. This transit cell may sit in a
+         *       *different* district than this row's dark cells -- a district slice with no transit cell of
+         *       its own can still be tied to the live grid through a neighbouring district's transit cell,
+         *       since the min-cost flow that served it saw the whole (undivided) feeder-graph component,
+         *       not this district's slice of it (S6 fix #12; see `anchor_district_id`).
          *     - Otherwise the highest-offered genset/storage source inside the island's dark cells forms it
          *       -- `anchor_cell_id`/`anchor_asset_id` are that asset's cell/id and `grid_forming_kw` is its
          *       offered kW this tick.
          *     - An unformed island (no transit tie, no committed grid-forming source -- everything inside it
          *       goes unserved) still gets a location: `anchor_cell_id` falls back to its lexicographically
          *       smallest dark cell, `anchor_asset_id` stays `None`, `grid_forming_kw` is `0.0`.
+         *
+         *     `anchor_district_id` is simply the district containing whichever cell `anchor_cell_id` names --
+         *     equal to this row's own district in every case except the cross-district transit-tie case above.
          */
         IslandRecord: {
             /** Dark Cell Ids */
@@ -924,6 +1102,8 @@ export interface components {
             transit_cell_ids: string[];
             /** Anchor Cell Id */
             anchor_cell_id: string;
+            /** Anchor District Id */
+            anchor_district_id: string;
             /** Anchor Asset Id */
             anchor_asset_id?: string | null;
             /**
@@ -941,6 +1121,21 @@ export interface components {
              * @default 0
              */
             essential_demand_kw: number;
+        };
+        /**
+         * KpiDelta
+         * @description One row of a `ProposalCard`'s KPI-impact table (S6 addendum, so the console can render it
+         *     directly instead of an opaque `{metric: value}` map).
+         */
+        KpiDelta: {
+            /** Label */
+            label: string;
+            /** Before */
+            before: number;
+            /** After */
+            after: number;
+            /** Unit */
+            unit: string;
         };
         /** PlannedAppliedRecord */
         PlannedAppliedRecord: {
@@ -965,6 +1160,63 @@ export interface components {
             };
             /** Violations */
             violations?: string[];
+        };
+        /** ProposalCard */
+        ProposalCard: {
+            /** Proposal Id */
+            proposal_id?: string;
+            /** Run Id */
+            run_id: string;
+            /** Tick */
+            tick: number;
+            /**
+             * Autonomy
+             * @enum {string}
+             */
+            autonomy: "L0" | "L1" | "L2" | "L3";
+            /** Title */
+            title: string;
+            /** Why Now */
+            why_now: string;
+            /** Kpi Deltas */
+            kpi_deltas?: components["schemas"]["KpiDelta"][];
+            /** Setpoints */
+            setpoints?: {
+                [key: string]: unknown;
+            }[];
+            /** Evidence */
+            evidence?: string[];
+            /**
+             * Status
+             * @default pending_approval
+             * @enum {string}
+             */
+            status: "pending_approval" | "pending_veto" | "approved" | "rejected";
+            /**
+             * Tool Name
+             * @default
+             */
+            tool_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at?: string;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decision Note */
+            decision_note?: string | null;
+            /** Veto Deadline */
+            veto_deadline?: string | null;
+        };
+        /** ProposalDecisionRequest */
+        ProposalDecisionRequest: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Decision */
+            decision: string;
+            /** Note */
+            note?: string | null;
         };
         /** RunCreatedResponse */
         RunCreatedResponse: {
@@ -1784,6 +2036,200 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsumerPersonaResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCard"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_agent_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_audit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_agent: {
+        parameters: {
+            query?: {
+                resume?: boolean;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_agent_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_agent_citizen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitizenQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitizenAnswerResponse"];
                 };
             };
             /** @description Validation Error */
