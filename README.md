@@ -15,7 +15,7 @@
 [![Ruff](https://img.shields.io/badge/ruff-clean-2fa84f?style=flat-square)](sim/)
 [![Status](https://img.shields.io/badge/status-S5_web_build_in_progress-fab219?style=flat-square)](docs/PROGRESS.md)
 [![Hackathon](https://img.shields.io/badge/City_Resilience_Hack-24–25_Sep_2026_·_Tallinn-d55181?style=flat-square)](https://www.tehnopol.ee)
-[![Private](https://img.shields.io/badge/repo-private-7c8797?style=flat-square)](#)
+[![License](https://img.shields.io/badge/license-Apache--2.0-7c8797?style=flat-square)](LICENSE)
 
 <br>
 
@@ -250,12 +250,12 @@ colour. Full spec in [`docs/design/README.md`](docs/design/README.md); printable
 | S9 | Integration, e2e, offline packaging, public demo deploy + QR | ⬜ |
 | S10–S12 | Baseline slide (21 Sep), 7-min pitch, rehearsal, freeze | ⬜ |
 
-## Team
+## Hackathon
 
-Three-person team from TalTech (Biorobotics Center) competing in the **City Resilience Hack 2026**, Energy Discovery
-Centre, Tallinn, 24–25 September. Tracks: *Resilient critical systems & operational response* (Tallinn, Valencia,
-Lviv), *Smart & connected digital platforms*, *Crisis readiness & communication*.
+Built for the **City Resilience Hack 2026**, Energy Discovery Centre, Tallinn, 24–25 September. Tracks: *Resilient critical
+systems & operational response* (Tallinn, Valencia, Lviv), *Smart & connected digital platforms*, *Crisis readiness &
+communication*.
 
 <div align="center">
-<sub>Private repository · code and documents under NDA with the hackathon organisers · © 2026 Team Lumen</sub>
+<sub>Private repository · code and documents under NDA with the hackathon organisers · Apache-2.0 licensed · © 2026 Lumen</sub>
 </div>
