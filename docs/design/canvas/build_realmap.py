@@ -54,16 +54,39 @@ def islands_for(cells, sites, edges):
 
 # --- map marker pictograms (24-grid stroke paths, drawn white/dark on a tier-coloured background) ---------------------
 GLYPHS = {
+    # T0 / T0-D
     "hospital": '<path d="M12 6v12M6 12h12"/>',
     "ambulance_station": '<path d="M12 6v12M6 12h12"/>',
     "telecom": '<path d="M12 21v-9"/><path d="M8.5 8.5a5 5 0 0 1 7 0"/><path d="M6 6a8.5 8.5 0 0 1 12 0"/>',
     "wastewater_plant": '<path d="M12 4c-3 4-6 7-6 10a6 6 0 0 0 12 0c0-3-3-6-6-10Z"/>',
+    "water_works": '<path d="M12 4c-3 4-6 7-6 10a6 6 0 0 0 12 0c0-3-3-6-6-10Z"/>',
     "fire_station": '<path d="M12 4c1 3 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 1.5-4 .5 1.5 1.5 2 1.5 2C11 8 11 6 12 4Z"/>',
     "police": '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z"/>',
-    "shelter": '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',
+    "defence": '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3Z"/>',
+    # transport hubs (S8 registry; indicative positions on the boards)
+    "airport": '<path d="M12 3v6M12 9l-9 4v2l9-2.5M12 9l9 4v2l-9-2.5M12 12.5V19M12 19l-3 1.5V22l3-1 3 1v-1.5L12 19"/>',
+    "port": '<path d="M4 18c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 4 0M6 15l-1-4h14l-1 4M8 11V8h8v3M12 8V5"/>',
+    "rail_station": '<rect x="6" y="3" width="12" height="13" rx="2"/><path d="M6 10h12M9 16l-2 4M15 16l2 4M9.5 13h.01M14.5 13h.01"/>',
+    "tram_depot": '<rect x="6" y="6" width="12" height="11" rx="2"/><path d="M6 12h12M12 6V3M9 3h6M9 17l-1.5 3M15 17l1.5 3"/>',
     "bus": '<rect x="5" y="4" width="14" height="14" rx="2"/><path d="M5 11h14M8 21v-3M16 21v-3M8.5 15h.01M15.5 15h.01"/>',
+    # T1 / T2 / T4
+    "shelter": '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',
+    "pharmacy": '<rect x="4" y="9" width="16" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="M9 9l6 6"/>',
+    "fuel": '<path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M5 21h10M8 8h4M15 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
+    "supermarket": '<path d="M3 4h2l2.5 11h10l2-7H7M9 20h.01M16 20h.01"/>',
+    "industrial": '<path d="M3 21V10l5 3V10l5 3V10l5 3V5h3v16H3Z"/>',
+    "charger": '<path d="M9 3v4M15 3v4M6 7h12v4a6 6 0 0 1-12 0V7ZM12 17v4"/>',
+    # sources and grid
+    "battery": '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10v4M7 10v4M11 10v4"/>',
+    "genset": '<rect x="3" y="8" width="18" height="10" rx="2"/><path d="M12 10l-2 3h4l-2 3"/>',
+    "pv": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
     "grid": '<path d="M13 3 6 14h5l-1 7 7-11h-5l1-7Z"/>',
 }
+# indicative transport hubs for the boards (registry entries come in S8): (kind, name, lon, lat, tier)
+TRANSPORT_POINTS = [("airport", "Lennart Meri airport", 24.832, 59.413, "T0-D"), ("port", "Port · A/B terminals", 24.757, 59.447, "T0-D"),
+                    ("port", "Port · D-terminal", 24.768, 59.444, "T0-D"), ("rail_station", "Balti jaam", 24.737, 59.440, "T1"),
+                    ("rail_station", "Ülemiste station", 24.789, 59.423, "T1"), ("bus", "Bus terminal", 24.764, 59.426, "T1"),
+                    ("tram_depot", "Tram depot", 24.735, 59.421, "T4")]
 SHELTER_KINDS = ("school", "sports_hall", "community_centre")
 # indicative 110 kV supply points feeding the city (positions approximate, one per supply area)
 GRID_POINTS = [("Haabersti", 24.660, 59.426), ("Kesklinn", 24.762, 59.428), ("Nõmme", 24.700, 59.388), ("Lasnamäe", 24.872, 59.440), ("Pirita", 24.836, 59.470)]
@@ -103,6 +126,11 @@ def fixed_markers(ext, mode="emergency", scale=1.0, labels=False):
             out.append(glyph("grid", x, y, 7 * scale, "#e6eaf0", shape="square", ink="#0f1216", stroke="#0f1216"))
         if labels:
             out.append(f'<text x="{x:.1f}" y="{y + 7*scale + 10:.1f}" text-anchor="middle" font-family="{MONO}" font-size="{8.5*scale:.1f}" fill="#9aa6b6">110 kV · {name}</text>')
+    for kind, name, lon, lat, tier in TRANSPORT_POINTS:
+        x, y = ext.proj(lon, lat)
+        out.append(glyph(kind, x, y, 7 * scale, TIER[tier], shape="square"))
+        if labels:
+            out.append(f'<text x="{x:.1f}" y="{y + 7*scale + 10:.1f}" text-anchor="middle" font-family="{MONO}" font-size="{8.5*scale:.1f}" fill="#9aa6b6">{name}</text>')
     for name, lon, lat in DEPOTS:
         x, y = ext.proj(lon, lat)
         out.append(glyph("bus", x, y, 7 * scale, "#4db5d6", shape="square", ink="#0f1216"))
@@ -158,7 +186,9 @@ def build_real_map(ext, mode="emergency", selected_edge=None, show_hover_site=No
         if p["tier"] == "T0D" and p.get("opaque"):
             if p["cell_id"] in seen_defence: continue
             seen_defence.add(p["cell_id"])
-            out.append(f'<rect x="{x-5:.1f}" y="{y-5:.1f}" width="10" height="10" fill="none" stroke="{TIER["T0-D"]}" stroke-width="1.5" transform="rotate(45 {x:.1f} {y:.1f})"/>')
+            s7 = 7 * scale
+            out.append(f'<rect x="{x-s7:.1f}" y="{y-s7:.1f}" width="{2*s7:.1f}" height="{2*s7:.1f}" rx="1.5" fill="#0f1216" fill-opacity=".7" stroke="{TIER["T0-D"]}" stroke-width="1.5" transform="rotate(45 {x:.1f} {y:.1f})"/>')
+            out.append(glyph("defence", x, y, 4.5 * scale, "none", ink=TIER["T0-D"], stroke="none").split("/>", 1)[1])
             continue
         if p["tier"] == "T0" and show_hover_site and p["name"] == show_hover_site: hover = (x, y, p)
         out.append(site_marker(p, x, y, scale))

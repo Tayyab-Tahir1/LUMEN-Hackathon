@@ -59,12 +59,29 @@ Chargers · Weather · Feeders. Emergency mode colours cells island / rotation-o
 availability ramp. Islands: dashed #3fc2a8 circle + label I1…I7; feeder flows = arrows from the grid-forming cell to
 island members, width by kW, label kW on hover.
 
-Site markers are pictograms on tier-coloured circles (r 6): hospital ✚, telecom mast, water drop (T0 blue); fire
-flame, police shield, ambulance ✚ (T0-D pink); T1 shelters (school, sports hall, community centre) as a 2.2 px dot
-on the console map and a stroke-only house on the expanded map; defence sites = opaque rotated square outline, one
-per cell, no details. Bus depots = bus glyph on a #4db5d6 square. Grid supply points (110 kV, indicative positions,
-`GRID_POINTS` in `canvas/build_realmap.py`) = bolt on a square: white when grid-connected, dimmed with a red ring
-when de-energised. Glyph paths: `GLYPHS` in `canvas/build_realmap.py` (24-grid strokes, width 2.4, round caps).
+Site markers are **pictograms** (24-grid stroke paths, width 2.4, round caps; `GLYPHS` in `canvas/build_realmap.py` is
+the single source, port it to an SVG icon atlas). Marker = background shape in the tier colour + white glyph:
+
+| Kind | Glyph | Background | Console size | Expanded / zoom ≥ 13 |
+|---|---|---|---|---|
+| hospital, ambulance | cross | circle T0 / T0-D | 12 px | 15 px |
+| telecom | mast with waves | circle T0 | 12 px | 15 px |
+| water works, wastewater | drop | circle T0 | 12 px | 15 px |
+| fire station | flame | circle T0-D | 12 px | 15 px |
+| police | shield | circle T0-D | 12 px | 15 px |
+| defence (opaque) | star | rotated square outline T0-D, dark fill .7, one per cell | 14 px | 17 px |
+| airport, port / ferry terminal | plane, ship | square T0-D | 14 px | 17 px + label |
+| railway station, bus terminal | train, bus | square T1 | 14 px | 17 px + label |
+| tram / trolley depot | tram | square T4 | 14 px | 17 px + label |
+| bus depot (fleet) | bus | square #4db5d6, dark glyph | 14 px | 17 px + label |
+| grid supply point 110 kV | bolt | square: white/dark glyph when grid-connected; #2a3140, grey glyph, red ring when de-energised | 14 px | 17 px + label |
+| T1 shelter (school, sports hall, community centre) | house | dot 4.4 px on the console; stroke-only house 9 px expanded | | |
+| pharmacy, fuel, supermarket (cold chain), industrial, charger | pill, pump, cart, factory, plug | circle T1 / T2 / T4, 10 px | hidden | shown at zoom ≥ 13 (chargers only with the Chargers layer) |
+| battery, genset, PV (DER inventory in drawers and legends) | battery, engine bolt, sun | source colours | | |
+
+Labels (mono 8.5 px, INK2) appear under transport hubs, depots and grid points on the expanded map only. Hit target
+is at least 24 px regardless of glyph size. Transport hubs are indicative positions until the S8 registry lands
+(`TRANSPORT_POINTS` in `build_realmap.py`).
 Legend bottom-left mirrors exactly the layers drawn. Attribution bottom-right.
 
 ## Interaction model (applies to every board)

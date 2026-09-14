@@ -161,3 +161,24 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
 - **Design final (14 Sep, Tayyab)**: boards approved as-is. `docs/design/png/` cropped to exact board size ×2;
   `docs/design/README.md` written (tokens, logo, map decision + glyph reference, interaction model, units rule,
   chart rules, open questions); S5 brief gained a "design is final" addendum. Next: open `lumen-s5-web`.
+- **Decision (14 Sep, Tayyab): transport hubs join the site registry in S8** (with the city presets, where port and
+  rail matter for Valencia/Lviv too). OSM mapping to add in `sim/lumen_sim/data/`: `aeroway=aerodrome`/terminal
+  (Lennart Meri airport) → T0-D, own genset + fuel-hours assumption, island anchor; `amenity=ferry_terminal`
+  (A/B/D terminals) → T0-D evacuation/supply, shore power as optional source; `railway=station` (Balti jaam,
+  Ülemiste) → T1 warm public building + T2 signalling/traction feeder; `amenity=bus_station` and TLT tram/trolley
+  depots → T3/T4 traction load, genset pre-positioning point. Expect the T0-D essential total and the capacity gap
+  to grow; keep the levers table honest. Also add the same kinds to the map pictogram set (plane, ship, train, tram).
+- **Pictogram set complete (14 Sep, Tayyab's request)**: `GLYPHS` now covers hospital/ambulance, telecom, water,
+  fire, police, defence (star in the opaque rotated square), airport, port, rail station, tram depot, bus, shelter,
+  pharmacy, fuel, supermarket, industrial, charger, battery, genset, PV and grid supply. Transport hubs drawn at
+  indicative positions (`TRANSPORT_POINTS`) until the S8 registry; sizes and zoom rules in docs/design/README.md
+  (console 12–14 px, expanded 15–17 px with labels, small-tier kinds at zoom ≥ 13). Boards, PDF, canvas (v9) and
+  README assets regenerated.
+- **S5 fix round 1 verified (14 Sep)**: 54 unit tests, tsc, lint, build, 2 e2e pass. Basemap paints (Esri-first,
+  vector upgrade after a real tile event). Remaining: web still draws dots not glyphs, no hover card, no
+  arrowheads; island fill covers the whole city at tick 32 (cell-state derivation still wrong); survival runway
+  shows "10 h" on a 39-tick normal run (unbreached tiers must read "≥ horizon", not run length); capacity chart empty
+  in normal mode. API gaps confirmed: city payload has no DER inventory (n_vehicles, capacity, fleet type), TickRecord
+  has no grid import / PV, IslandRecord has no anchor or grid-forming flag → supervisor-run sim extension.
+  Worker finding: `MAX_CONCURRENT_RUNS = 2` semaphore wedges the console when abandoned runs pile up → add a TTL
+  reaper in the same extension.
