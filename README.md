@@ -11,9 +11,9 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-0f1216?style=for-the-badge&logo=nextdotjs&logoColor=white)](web/)
 [![MapLibre](https://img.shields.io/badge/Map-MapLibre_%2B_deck.gl-2492b5?style=for-the-badge)](docs/design/README.md)
 
-[![Tests](https://img.shields.io/badge/tests-502_%2B_88_passing-2fa84f?style=flat-square)](sim/tests/)
+[![Tests](https://img.shields.io/badge/tests-569_%2B_154_passing-2fa84f?style=flat-square)](sim/tests/)
 [![Ruff](https://img.shields.io/badge/ruff-clean-2fa84f?style=flat-square)](sim/)
-[![Status](https://img.shields.io/badge/status-S6_console_depth_%2B_agent-fab219?style=flat-square)](docs/PROGRESS.md)
+[![Status](https://img.shields.io/badge/status-S7_resident_PWA-fab219?style=flat-square)](docs/PROGRESS.md)
 [![Hackathon](https://img.shields.io/badge/City_Resilience_Hack-24–25_Sep_2026_·_Tallinn-d55181?style=flat-square)](https://www.tehnopol.ee)
 [![License](https://img.shields.io/badge/license-Apache--2.0-7c8797?style=flat-square)](LICENSE)
 
@@ -244,8 +244,8 @@ colour. Full spec in [`docs/design/README.md`](docs/design/README.md); printable
 | S3 | MILP dispatch core, EV cluster aggregation, `docs/MODEL.md` | ✅ |
 | S4 | Risk engine, KPIs, case library, pandapower validation, FastAPI + WebSocket | ✅ |
 | S5 | Design canvas → approved boards → web scaffold, tokens, console shell | ✅ |
-| S6 | Console depth (dispatch, alerts, weather raster, degraded mode) + Lumen Agent | 🟡 in progress |
-| S7 | Resident PWA, personas, two-way actions, depot view | ⬜ |
+| S6 | Console depth (dispatch, alerts, weather raster, degraded mode) + Lumen Agent | ✅ |
+| S7 | Resident PWA, personas, two-way actions, depot view | 🟡 in progress |
 | S8 | City presets and replays, everyday mode, Live toggle | ⬜ |
 | S9 | Integration, e2e, offline packaging, public demo deploy + QR | ⬜ |
 | S10–S12 | Baseline slide (21 Sep), 7-min pitch, rehearsal, freeze | ⬜ |
