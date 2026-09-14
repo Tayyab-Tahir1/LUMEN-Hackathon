@@ -216,3 +216,34 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
   remaining `as` casts at the API boundary, tab bodies (dispatch, power flow, feeders, actions, agent audit,
   readiness, watchlist), drawer tabs, per-edge flow kW (needs API telemetry).
 - **Next**: commit S5 on Tayyab's word; S6 = console depth + Lumen Agent (parallel `lumen-s6-web` + `lumen-s6-agent`).
+
+## 2026-09-15 — S6 console depth + Lumen Agent (workers `lumen-s6-web`, `lumen-s6-agent`, both Sonnet, in parallel)
+- **Agent (sim/lumen_sim/agent/, api/routes_agent.py, docs/AGENT.md)**: provider adapter (OpenAIProvider on the
+  Responses API with strict tool schemas, MockProvider for tests, OfflineProvider → transcript cache when no key);
+  12 tools, L3 unreachable by construction; autonomy ceiling env `LUMEN_AGENT_AUTONOMY_CEILING` (default L1);
+  budget fails closed (prefix-priced models, `UNKNOWN_MODEL_RATE`, pre-call reservation under a lock, reconcile
+  after); response cache keyed on state hash + step + message; pydantic-validated tool args at the single
+  `invoke_tool` choke point with pause enforced there; audit log with structured `grounded`; AutoWatcher hooked into
+  every run's tick loop (proposals on risk-state change; canned decision script without a key, tools still real);
+  veto timer `LUMEN_VETO_SECONDS` (600) with `veto_deadline` on L2 cards and a cancellable scheduler wired into the
+  app lifespan (fixes the `--reload` hang); transcript cache for the four stage scenarios (37 entries). Models
+  verified live: gpt-5.6-luna (fast) / gpt-5.6-terra (strong). Island reporting: one row per district, real
+  cross-district anchor (`anchor_district_id`), dispatch numbers unchanged; documented in docs/ENGINE.md.
+  **Evidence** (supervisor): pytest 569 passed, ruff clean; live curl lifecycle on port 8011 by the worker.
+  Real OpenAI spend this session: < $0.02 of the $10 (account) / $2 (this task) cap.
+- **Web (web/)**: inspector drawer tabs (Overview · Telemetry in kV/A/Hz at 20 kV MV nominal, no p.u. · Power flow ·
+  Actions with shed/restore + confirmation, logged only on success · Log); bottom tabs emergency (dispatch grouped
+  per island, power flow, feeders · pandapower, actions approve/reject, agent audit) and normal (readiness,
+  watchlist, smart charging, Elering live, weather with IDW raster + legend + 72 h scrubber); proposal sheet per the
+  board with live watcher cards, veto countdown from `veto_deadline`, pause control; degraded mode (stale banner,
+  manual-mode map, breaker controls disabled); alerts publisher (segment × channel, agent drafts); /replay compare
+  shell with KPI table; offline basemap cache (118 tiles); z-order of overlays above the deck.gl control container.
+  **Evidence** (supervisor): lint, tsc, vitest 154/154 (27 files), build, Playwright 5/5 incl. cell drawer, live
+  proposal approval, alert publish; 21 screenshots in docs/design/screens/. Reviews: Opus (agent, 2 CRITICAL +
+  5 HIGH fixed), Sonnet (web, 2 HIGH + 2 MEDIUM fixed).
+- **Carried to S7/S8**: delete the inert decorative veto fallback in ProposalCard.tsx; owner-reserve SoC floors and
+  per-feeder flow kW still not in the API; pandapower ↔ cell graph mapping for feeder telemetry; the "Edit
+  setpoints" action on the card is UI-only until an edit endpoint exists; kpi `before` is previous-tick totals,
+  not a re-solved counterfactual.
+- **Next**: commit S6 on Tayyab's word (committer subagent); S7 = resident PWA + personas + depot view
+  (`lumen-s7-web`).

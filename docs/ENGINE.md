@@ -183,6 +183,60 @@ SoC or fuel, availability, applied setpoint, genset on/level, produced and charg
 `planned_vs_applied`, `charger_commands`, `alerts`, `import_cap_shed_kw`, and an empty `risk` map
 reserved for S4. `OptimSolution.to_records()` flattens a MILP schedule the same way.
 
+### Island reporting: one row per district, not per feeder-graph component (S6)
+
+**Finding (S5/S6):** at tick 32 of `tallinn_coldsnap` under `lumen_milp`, the console reported 2
+islands, one spanning 116 of 119 cells. Investigation: the Tallinn twin's 432 feeder edges already
+form only two connected components (116 + 3 cells) with **no hazard applied at all** -- 110 of them
+cross district boundaries, so the raw feeder graph is one city-wide mesh, not eight separate
+per-district networks. `transit_cell_ids` was not the cause here (that tick's big component had zero
+transit cells -- it was 116 *dark* cells directly linked); the giant island was 116 real hospitals,
+schools and homes each served by their own genset or battery, correctly computed as one connected
+component simply because most of the city was dark at once.
+
+**Ruling: `compute_dispatch_islands`'s connectivity is correct and unchanged.** `allocate_island`
+must see the whole component to share capacity-limited ties exactly (the S2 fix that stopped a
+hospital dying at 34 h by routing genset export through a restored neighbour, see
+`engine/islands.py`'s and `compute_dispatch_islands`'s docstrings) -- shrinking that graph would
+silently reintroduce the bug it fixed. The bug is in **reporting**: "island" on the console/pitch
+means "a district's cells behind one grid-forming anchor" (the design boards' ~7 compact shapes),
+not "one connected component of the feeder graph" -- and since each district runs its own MV ring
+(see "Powerflow sizing" above) and typically its own grid-forming genset/battery, a component that
+spans multiple districts is really several districts' worth of independently-anchored service that
+happen to share one graph component.
+
+**The rule:** `engine/islands.report_islands_by_district` splits each `DispatchIsland` into one
+`DistrictIsland` sub-island per district it touches (a single-district island, the common case once a
+hazard is localised, passes through untouched) before `engine/records._island_rows` picks each
+sub-island's anchor in this order: its own live transit tie first, else the top-offered genset/storage
+among its dark cells, else its lexicographically smallest dark cell if unformed. This only changes how
+`TickRecord.islands` / `IslandRecord` rows are grouped and counted for the API and console --
+`allocate_island`'s served/shed kW per cell, and every KPI derived from it (`max_island_cell_count`
+included, which already counted `island.dark` directly rather than reported rows), are unaffected.
+Verified: the tick-32 coldsnap run above now reports 9 islands -- one per each of the 8 districts with
+a dark cell in the big component, plus the small 3-cell component (already confined to `kesklinna`, so
+unsplit) reported alongside `kesklinna`'s other row -- each anchored on its actual highest-offered
+genset/battery.
+
+**Anchor rule after the split, cross-district case (S6 fix #12):** a district's slice of the parent
+island can have *no* transit cell of its own while the parent island still reaches the live grid
+through a transit cell that happens to sit in a *neighbouring* district -- `allocate_island` served
+that slice through the whole (undivided) feeder-graph component, so it is genuinely grid-formed even
+though the tie sits outside its own district's boundary. `_island_rows` therefore checks the sub-
+island's own `transit` first, then falls back to the *parent* island's full `reach_transit` set
+(carried on `DistrictIsland`, not narrowed to one district) before ever considering a local
+genset/battery -- reporting the real anchor cell even when it lies in another district, rather than
+misattributing the slice to a local generator or marking it "unformed". `IslandRecord.anchor_district_id`
+names whichever district that anchor cell actually sits in, so the console can show "grid-tied via
+{district}" instead of implying a phantom local source. `IslandRecord.transit_cell_ids` itself is
+unaffected -- it still reports only this row's own district's transit cells, so a slice's local ring
+membership is never misrepresented.
+
+Separately (S6 fix #11): a cell missing from `cell_district_id` -- degenerate input, not something the
+seeded scenarios produce -- groups as its own singleton "district" keyed by its own id in both the
+dark-cell and transit-cell lookups, rather than the dark-cell lookup raising `KeyError` while the
+transit-cell lookup tolerated it silently. `IslandRecord.anchor_district_id` falls back the same way.
+
 Restoration ordering is not a per-tick step -- it is baked into `HazardEvent.stages` at
 scenario construction (`scenarios/base.tallinn_coldsnap`, T0-D/T0 districts first).
 

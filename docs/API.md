@@ -205,21 +205,38 @@ Stepper-applied intent, per asset).
 
 ### `IslandRecord` additions (per island, coordinated-dispatch ticks only)
 
+**S6: one row per district, not per feeder-graph component.** A raw `tick_dispatch`-computed
+dispatch island can span every district once enough of the city is dark at once (the Tallinn twin's
+432 feeder edges already form one 116-cell component with no hazard applied at all — 110 of them
+cross district boundaries). `engine.islands.report_islands_by_district` splits each one into one row
+per district it touches before this shape is built, so `islands` means "a district's cells behind
+one grid-forming anchor", matching each district's own MV ring (see docs/MODEL.md powerflow) — not
+"one connected component of the feeder graph". A single-district island (the common case once a
+hazard is localised) is unaffected. See docs/ENGINE.md's "Island reporting" section for the full
+rule and the finding that prompted it; `allocate_island`'s served/shed kW per cell and every KPI
+derived from it are unchanged, only how rows are grouped and counted.
+
 Each entry in `islands` (empty on a site-local tick — see `TickDispatch.islands`'s docstring) now
 also carries:
 
-- `anchor_cell_id` / `anchor_asset_id` / `grid_forming_kw` — whatever actually forms the island
-  this tick (`tick_dispatch.island_has_grid_former`'s same two cases, mirrored in
+- `anchor_cell_id` / `anchor_district_id` / `anchor_asset_id` / `grid_forming_kw` — whatever actually
+  forms the island this tick (`tick_dispatch.island_has_grid_former`'s same two cases, mirrored in
   `engine/records.py`'s `_island_rows`):
   - A live transit cell ties the island back to the grid: `anchor_cell_id` is that transit cell
     (lexicographically smallest, for determinism), `anchor_asset_id` is `null` (no single DER asset
-    forms a transit-backed island) and `grid_forming_kw` is `0.0`.
+    forms a transit-backed island) and `grid_forming_kw` is `0.0`. That transit cell — and so
+    `anchor_district_id` — can sit in a **different district** than this row's own dark cells: a
+    district slice with no transit cell of its own can still be tied to the live grid through a
+    neighbouring district's transit cell, since the min-cost flow that served it saw the whole
+    undivided feeder-graph component, not this district's slice of it (S6 fix #12; see docs/ENGINE.md).
   - Otherwise the island's highest-offered genset/storage source (`engine.der_sources.DerSource`,
     `offered_kw > 0`) inside its dark cells forms it: `anchor_cell_id`/`anchor_asset_id` are that
-    asset's cell/id, `grid_forming_kw` its offered kW this tick.
+    asset's cell/id, `grid_forming_kw` its offered kW this tick, `anchor_district_id` this row's own
+    district.
   - An unformed island (no transit tie, no committed grid-forming source) still gets a location:
     `anchor_cell_id` falls back to its lexicographically smallest dark cell, `anchor_asset_id`
-    stays `null`, `grid_forming_kw` is `0.0`.
+    stays `null`, `grid_forming_kw` is `0.0`, `anchor_district_id` this row's own district.
+  `anchor_district_id` is simply the district containing whichever cell `anchor_cell_id` names.
 - `served_essential_kw` / `essential_demand_kw` — essential kW served/demanded summed across the
   island's dark cells only (a transit cell's own demand is grid-served separately and is not part
   of the island's dispatch — see `tick_dispatch._coordinated`).
