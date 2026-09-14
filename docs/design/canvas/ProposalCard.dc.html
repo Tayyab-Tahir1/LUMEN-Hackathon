@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <style>
+
+    body { margin:0; background:#0f1216; color:#e6eaf0; font-family:'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif; font-size:12px; -webkit-font-smoothing:antialiased; }
+    a { color:#8ad6ea; } a:hover { color:#b9e8f4; }
+    .mono { font-family:'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .panel { background:#151a21; border:1px solid #273040; border-radius:4px; }
+    .ph { display:flex; align-items:center; justify-content:space-between; height:30px; padding:0 10px; border-bottom:1px solid #273040; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#9aa6b6; }
+    .chip { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 8px; border:1px solid #324056; border-radius:3px; font-size:11px; color:#e6eaf0; background:#1b222b; white-space:nowrap; }
+    .lbl { font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:#7c8797; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:32px; padding:0 12px; white-space:nowrap; border-radius:3px; font-size:12px; font-weight:600; border:1px solid #324056; color:#e6eaf0; background:#1b222b; }
+    .btn.primary { background:#8ad6ea; border-color:#8ad6ea; color:#0f1216; }
+    .btn.danger { border-color:#e0474a; color:#e0474a; background:transparent; }
+    table { border-collapse:collapse; width:100%; }
+    th { text-align:left; font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:#7c8797; font-weight:500; padding:5px 8px; border-bottom:1px solid #273040; }
+    td { padding:6px 8px; border-bottom:1px solid #273040; font-size:11.5px; color:#e6eaf0; vertical-align:middle; }
+    .lt { display:inline-block; min-width:30px; text-align:center; padding:1px 5px; border-radius:2px; font-family:'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace; font-size:10px; font-weight:500; color:#0f1216; }
+    .bar { height:8px; background:#273040; border-radius:2px; overflow:hidden; }
+    .bar > span { display:block; height:100%; }
+    .st { display:inline-flex; align-items:center; gap:5px; }
+    .st i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+
+  </style>
+</helmet>
+
+<div style="width:480px; height:880px; box-sizing:border-box; padding:16px; background:#0f1216;">
+<article class="panel" style="display:flex; flex-direction:column; box-sizing:border-box; border-color:#324056; box-shadow:0 12px 40px rgba(0,0,0,.45);">
+  <div style="display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid #273040;">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8ad6ea" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+    <div style="display:flex; flex-direction:column; gap:1px;">
+      <span style="font-weight:600; font-size:13px;">Proposal #23 · dispatch revision</span>
+      <span class="mono" style="font-size:10.5px; color:#7c8797;">Lumen Agent · L1 recommend · 08:02:14 · tick 32 · model terra-class</span>
+    </div>
+    <div style="flex:1;"></div>
+    <span class="chip" style="border-color:#fab219; color:#fab219; background:rgba(250,178,25,.10);">awaiting approval</span>
+  </div>
+
+  <div style="padding:12px 14px; display:flex; flex-direction:column; gap:10px;">
+    <div class="lbl">Why now</div>
+    <p style="margin:0; font-size:12.5px; line-height:1.5; color:#e6eaf0;">Island I4 (Lasnamäe shelter, 8 cells, 3,140 people sheltered) drops below essential demand at <b class="mono" style="font-weight:500;">10:30</b>. The TLT depot at Peterburi tee (Lasnamäe) holds 96 buses at 71 % SoC that are not scheduled before 14:00. Discharging 6.2 MW from the depot and lowering the private reserve floor in cells 61–68 keeps T1 served through the 14:00 restoration estimate.</p>
+
+    <div style="display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:8px;">
+      <div class="panel" style="padding:8px 10px; background:#1b222b;"><div class="lbl">T1 survival · I4</div><div class="mono" style="font-size:16px; font-weight:500;">2.5 → <span style="color:#2fa84f;">6.0 h</span></div></div>
+      <div class="panel" style="padding:8px 10px; background:#1b222b;"><div class="lbl">Unserved essential</div><div class="mono" style="font-size:16px; font-weight:500;">−4.1 MWh</div></div>
+      <div class="panel" style="padding:8px 10px; background:#1b222b;"><div class="lbl">EV owner cost</div><div class="mono" style="font-size:16px; font-weight:500;">+€1,240</div></div>
+    </div>
+
+    <div class="lbl">Changes vs current plan</div>
+    <table><thead><tr><th>Asset</th><th>Setpoint</th><th>Effect</th></tr></thead><tbody><tr><td style="font-weight:500;">Bus depot Peterburi tee<div style="font-size:10.5px; color:#7c8797;">8.1 MW</div></td><td class="mono" style="color:#9aa6b6;">hold → discharge 6.2 MW</td><td style="color:#9aa6b6;">I4 shelter · +1.3 MW margin</td></tr><tr><td style="font-weight:500;">Private V2G, Lasnamäe S<div style="font-size:10.5px; color:#7c8797;">cells 61–68</div></td><td class="mono" style="color:#9aa6b6;">reserve 30 % → 25 %</td><td style="color:#9aa6b6;">+412 EVs · +1.9 MWh</td></tr><tr><td style="font-weight:500;">T3 rotation, group 4<div style="font-size:10.5px; color:#7c8797;">2 h block</div></td><td class="mono" style="color:#9aa6b6;">advance by 30 min</td><td style="color:#9aa6b6;">avoids 05:00 heating trough</td></tr><tr><td style="font-weight:500;">Genset, Mustamäe water works<div style="font-size:10.5px; color:#7c8797;">0.9 MW</div></td><td class="mono" style="color:#9aa6b6;">no change</td><td style="color:#9aa6b6;">fuel 8 h · refuel task open</td></tr></tbody></table>
+
+    <div class="lbl">Evidence</div>
+    <div style="display:flex; flex-direction:column; gap:4px; font-size:11.5px; color:#9aa6b6;">
+      <span>· MILP re-solve on horizon 08:00 → +24 h · objective +2,180 · 0.43 s · feasible</span>
+      <span>· Depot telemetry 08:01 · 96 buses plugged · 71 % SoC · departures none before 14:00</span>
+      <span>· Power-flow check: feeder LAS-7 loading 82 % · I 200 A · U min 19.2 kV (−4 %) · no violation</span>
+      <span>· Constraints untouched: T0-D, T0 setpoints · breakers · reserve floor ≥ 20 %</span>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid #273040; border-radius:3px; background:#1b222b; font-size:11px; color:#9aa6b6;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9aa6b6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/></svg> <span>Autonomy L1: nothing is applied until you approve. Approval, edits and rejections are written to the audit log with this rationale.</span>
+    </div>
+  </div>
+
+  <div style="display:flex; align-items:center; gap:8px; padding:12px 14px; border-top:1px solid #273040;">
+    <span class="btn primary"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0f1216" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg> Approve and apply</span>
+    <span class="btn">Edit setpoints</span>
+    <span class="btn danger">Reject</span>
+    <div style="flex:1;"></div>
+    <span class="mono" style="font-size:10.5px; color:#7c8797;">audit #A-0231</span>
+  </div>
+</article>
+</div>
+</x-dc>
+</body>
+</html>

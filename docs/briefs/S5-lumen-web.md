@@ -37,3 +37,23 @@ is allowed (project-local only); do not commit; keep components < 300 lines; no 
 `npm run lint` · `npx tsc --noEmit` · `npm test` · `npm run build` · `npm run test:e2e` (API running).
 Screenshots at 1440 and 1024 saved to docs/design/screens/console-*.png. Reply to "Lumen supervisor fable"
 with the outputs, bundle size from the build summary, and anything skipped.
+
+## Addendum — design is final (14 Sep). Read docs/design/README.md and look at docs/design/png/ before any UI code.
+- Boards are the spec, pixel-level: match `console-emergency.png` for the console shell (top bar, fleet strip, map
+  60 %, right column survival runway + capacity runway + gap tile, bottom tabs Event log / Islands / Dispatch /
+  Power flow / Feeders · pandapower / Actions / Agent audit + playback bar). `console-normal.png` is the same shell in
+  normal mode (mode switches by the run's risk state: Normal/Watch → normal layout, Warning and above → emergency).
+- Tokens exactly as in README (hex values, IBM Plex Sans + Mono from Google Fonts with a local fallback stack).
+  Put them in `web/styles/tokens.css`; no other colours. Logo = `<LumenMark/>` ported from `boards_common.logo()`.
+- Map per README: MapLibre + deck.gl; keyless dark basemap (OpenFreeMap "dark" style first; fall back to the Esri
+  raster; cache the Tallinn extent under `web/public/basemap/` for offline); the site pictograms, depots and 110 kV
+  supply points are in scope for S5 (`GLYPHS` / `GRID_POINTS` / `DEPOTS` in docs/design/canvas/build_realmap.py are
+  the reference geometry); legend + layers box + hover card + expand to full-screen.
+- Inspector drawer (one component, tabs Overview/Telemetry/Power flow/Actions/Log) is in scope for cells, sites and
+  feeders in S5; depot/vehicle drawers come in S7. Content per `map-expanded.png` and the MapPrototype board's data
+  shape (see `static DATA` in `MapPrototype.dc.html`: cells, sites, edges).
+- Units: SI only (kW/MW, kV, A, Hz). Convert pandapower p.u. with the nominal voltage before display.
+- Capacity runway is NOT a stacked area: total available vs essential with shortfall shading + per-source rows.
+- Deliverable 3 changes: only `app/(ops)/console` this session; citizen and qr placeholders may be empty routes.
+- Screenshots to compare against the boards: docs/design/screens/console-emergency.png and console-normal.png at
+  1440×900 (2x). Report visible differences from the boards honestly rather than hiding them.

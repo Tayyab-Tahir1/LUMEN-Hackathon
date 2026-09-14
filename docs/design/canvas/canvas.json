@@ -1,0 +1,148 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "title": "Operator console · cold snap · tick 32",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900
+    },
+    {
+      "file": "ProposalCard.dc.html",
+      "title": "Lumen Agent · proposal card",
+      "x": 1540,
+      "y": 0,
+      "w": 480,
+      "h": 880
+    },
+    {
+      "file": "Depot.dc.html",
+      "title": "Fleet depot · TLT Kadaka",
+      "x": 0,
+      "y": 2120,
+      "w": 1440,
+      "h": 900
+    },
+    {
+      "file": "CitizenCrisis.dc.html",
+      "title": "Resident app · crisis mode",
+      "x": 3080,
+      "y": 2120,
+      "w": 390,
+      "h": 844
+    },
+    {
+      "file": "CitizenEveryday.dc.html",
+      "title": "Resident app · everyday",
+      "x": 3570,
+      "y": 2120,
+      "w": 390,
+      "h": 844
+    },
+    {
+      "file": "PersonaChooser.dc.html",
+      "title": "QR landing · persona chooser",
+      "x": 4060,
+      "y": 2120,
+      "w": 390,
+      "h": 844
+    },
+    {
+      "file": "QR.dc.html",
+      "title": "QR screen · venue display",
+      "x": 3080,
+      "y": 1060,
+      "w": 1280,
+      "h": 720
+    },
+    {
+      "file": "Logo.dc.html",
+      "title": "Logo · Cell mark · final",
+      "x": 2100,
+      "y": 0,
+      "w": 1440,
+      "h": 560
+    },
+    {
+      "file": "ConsoleNormal.dc.html",
+      "title": "Operator console · normal day · prevent mode",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 900
+    },
+    {
+      "file": "MapExpanded.dc.html",
+      "title": "Map expanded · feeder selected",
+      "x": 1540,
+      "y": 1060,
+      "w": 1440,
+      "h": 900
+    },
+    {
+      "file": "DepotVehicle.dc.html",
+      "title": "Fleet depot · vehicle selected",
+      "x": 1540,
+      "y": 2120,
+      "w": 1440,
+      "h": 900
+    },
+    {
+      "file": "MapPrototype.dc.html",
+      "title": "Map · clickable prototype (real cell data)",
+      "x": 1540,
+      "y": 3150,
+      "w": 1440,
+      "h": 900,
+      "is_interactive": true
+    }
+  ],
+  "annotations": [
+    {
+      "id": "brief-ops",
+      "x": 0,
+      "y": -170,
+      "w": 700,
+      "text": "Operator side - dark ops room, Swiss data grid, IBM Plex Sans + Mono, tabular numerals.\nColour is semantic only: tier (T0-D magenta, T0 blue, T1 orange, T2 green, T3 violet, T4 amber - validated for colour-blind readers), state (good / warning / serious / critical), supply sources as one cyan ramp.\nAll numbers come from the S4 cold-snap run at tick 32 (08:00, Emergency since 05:48); the map is a schematic of the 119 cells, MapLibre + deck.gl renders the real geometry."
+    },
+    {
+      "id": "brief-citizen",
+      "x": 3080,
+      "y": 1970,
+      "w": 620,
+      "text": "Resident side - light, warm, one thumb. One big status card, then the battery-share ring, price, today's usage, CO2 and projected bill. Crisis mode replaces the top of the stack automatically at Warning or above; the four two-way actions feed the console welfare layer.\nPersonas are synthetic; prices and weather are real."
+    },
+    {
+      "id": "open-questions",
+      "x": 1540,
+      "y": 920,
+      "w": 480,
+      "text": "To decide with the team:\\n1. Proposal card as side sheet (shown) or modal?\\n2. Resident crisis actions: four buttons, or 'I'm okay' + 'I need help' only?\\n3. Normal-day console: is the precursor watchlist the right hero, or should the 72 h outlook lead?"
+    },
+    {
+      "id": "logo-note",
+      "x": 2100,
+      "y": -120,
+      "w": 520,
+      "text": "Logo: direction B (Cell) chosen 14 Sep. Applied to the console, depot, persona chooser and QR page; the console core shows the city state (red = Emergency)."
+    },
+    {
+      "id": "brief-inspect",
+      "x": 1540,
+      "y": 1990,
+      "w": 620,
+      "text": "Everything on the map and in lists is selectable: cell, site, feeder, island, depot, vehicle. Selection opens the same inspector drawer (Overview / Telemetry / Power flow / Actions / Log). Hover = summary card; click = drawer; double-click = zoom. The expand control in the map header switches to the full-screen map (row 2, right)."
+    },
+    {
+      "id": "proto-note",
+      "x": 1540,
+      "y": 3040,
+      "w": 560,
+      "text": "Clickable prototype: click any cell, T0 / T0-D site marker or feeder arrow. The drawer fills with that object's data from the S1 Tallinn snapshot (population, sites by tier, feeders, island, rotation group). Demand and EV figures are synthesised from population until the API exposes per-cell tick data."
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

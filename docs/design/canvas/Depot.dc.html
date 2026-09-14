@@ -1,0 +1,206 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <style>
+
+    body { margin:0; background:#0f1216; color:#e6eaf0; font-family:'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif; font-size:12px; -webkit-font-smoothing:antialiased; }
+    a { color:#8ad6ea; } a:hover { color:#b9e8f4; }
+    .mono { font-family:'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .panel { background:#151a21; border:1px solid #273040; border-radius:4px; }
+    .ph { display:flex; align-items:center; justify-content:space-between; height:30px; padding:0 10px; border-bottom:1px solid #273040; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#9aa6b6; }
+    .chip { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 8px; border:1px solid #324056; border-radius:3px; font-size:11px; color:#e6eaf0; background:#1b222b; white-space:nowrap; }
+    .lbl { font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:#7c8797; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:32px; padding:0 12px; white-space:nowrap; border-radius:3px; font-size:12px; font-weight:600; border:1px solid #324056; color:#e6eaf0; background:#1b222b; }
+    .btn.primary { background:#8ad6ea; border-color:#8ad6ea; color:#0f1216; }
+    .btn.danger { border-color:#e0474a; color:#e0474a; background:transparent; }
+    table { border-collapse:collapse; width:100%; }
+    th { text-align:left; font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:#7c8797; font-weight:500; padding:5px 8px; border-bottom:1px solid #273040; }
+    td { padding:6px 8px; border-bottom:1px solid #273040; font-size:11.5px; color:#e6eaf0; vertical-align:middle; }
+    .lt { display:inline-block; min-width:30px; text-align:center; padding:1px 5px; border-radius:2px; font-family:'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace; font-size:10px; font-weight:500; color:#0f1216; }
+    .bar { height:8px; background:#273040; border-radius:2px; overflow:hidden; }
+    .bar > span { display:block; height:100%; }
+    .st { display:inline-flex; align-items:center; gap:5px; }
+    .st i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+
+  </style>
+</helmet>
+
+<div style="position:relative; width:1440px; height:900px; overflow:hidden; display:flex; flex-direction:column; background:#0f1216;">
+<header style="display:flex; align-items:center; height:48px; padding:0 14px; gap:14px; border-bottom:1px solid #273040; background:#151a21;">
+  <div style="display:flex; align-items:center; gap:8px; padding-right:14px; border-right:1px solid #273040;">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-label="Lumen"><path d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5L12 2.5Z" fill="none" stroke="#e6eaf0" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.6" fill="#e0474a"/></svg>
+    <span style="font-weight:600; font-size:14px;">Lumen</span><span style="color:#7c8797; font-size:11px;">Fleet depot</span>
+  </div>
+  <span class="chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#9aa6b6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="14" rx="2"/><path d="M4 11h16M8 18v2M16 18v2"/><circle cx="8" cy="15" r="1"/><circle cx="16" cy="15" r="1"/></svg> TLT Peterburi tee depot <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+  <span class="chip">Cold snap −24 °C · 72 h</span>
+  <div style="flex:1;"></div>
+  <span class="chip" style="border-color:#e0474a; color:#e0474a; background:rgba(224,71,74,.10); font-weight:600; letter-spacing:.06em;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#e0474a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5"/><path d="M12 18v.5"/></svg> EMERGENCY · since 05:48</span>
+  <span class="chip mono">15 Jan <b style="font-weight:600;">08:00</b> · tick 32/288</span>
+  <span class="chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#9aa6b6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg> Fleet manager</span>
+</header>
+
+<section style="display:flex; height:64px; padding:8px 0; border-bottom:1px solid #273040;">
+  <div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Vehicles at depot</span><span class="mono" style="font-size:16px; font-weight:500;">96 / 142</span><span style="font-size:10.5px; color:#9aa6b6;">46 in service · 8 returning by 09:00</span></div><div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Plugged · bidirectional</span><span class="mono" style="font-size:16px; font-weight:500;">88 / 96</span><span style="font-size:10.5px; color:#9aa6b6;">8 bays without V2G charger</span></div><div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Committed to city</span><span class="mono" style="font-size:16px; font-weight:500;">9.6 MWh</span><span style="font-size:10.5px; color:#9aa6b6;">8.1 MW · island I4 shelter</span></div><div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Discharging now</span><span class="mono" style="font-size:16px; font-weight:500;">71 vehicles · 4.2 MW</span><span style="font-size:10.5px; color:#9aa6b6;">60 kW per bay · 40 kW on 18 m</span></div><div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Reserve floor</span><span class="mono" style="font-size:16px; font-weight:500;">20 % SoC</span><span style="font-size:10.5px; color:#9aa6b6;">service departures always excluded</span></div><div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Earnings this event</span><span class="mono" style="font-size:16px; font-weight:500;">€3,840</span><span style="font-size:10.5px; color:#9aa6b6;">crisis tariff 0.40 €/kWh</span></div><div style="display:flex; flex-direction:column; gap:2px; padding:0 16px; border-right:1px solid #273040;"><span class="lbl">Next departures</span><span class="mono" style="font-size:16px; font-weight:500;">09:00 · 13:30 · 14:10</span><span style="font-size:10.5px; color:#9aa6b6;">VAN-208 · TLT-1088 · TLT-1042/43</span></div>
+</section>
+
+<div style="display:flex; gap:12px; padding:12px; flex:1; min-height:0;">
+  <section class="panel" style="flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden;">
+    <div class="ph"><span>Vehicles · 96 at depot</span><span style="display:flex; gap:8px; text-transform:none; letter-spacing:0; font-weight:400;"><span class="chip" style="height:20px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9aa6b6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg> filter</span><span class="chip" style="height:20px;">sort: SoC <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></span></div>
+    <div style="overflow:hidden; flex:1;">
+    <table><thead><tr><th>Vehicle</th><th>Model</th><th>Bay</th><th>SoC</th><th style="text-align:right;">Energy</th><th>Departure</th><th>Commitment</th><th>State</th><th></th></tr></thead><tbody><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1042</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 3</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:71%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">71 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">220 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">14:10</td><td>committed 180 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1043</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 3</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:68%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">68 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">211 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">14:10</td><td>committed 170 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1057</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 4</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:92%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">92 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">285 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 240 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1061</td><td style="color:#9aa6b6;">Solaris Urbino 18 E</td><td style="color:#9aa6b6;">Bay 5</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:44%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">44 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">207 / 470 kWh</td>
+<td class="mono" style="color:#9aa6b6;">06:40 (returned)</td><td>reserve hold</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#7c8797; margin-right:6px;"></span>charging 0 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1088</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 7</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:23%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">23 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">71 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">13:30</td><td>excluded · departure</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#fab219; margin-right:6px;"></span>idle</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1090</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 8</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:77%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">77 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">239 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 200 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1104</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 9</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:81%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">81 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">251 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 210 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1111</td><td style="color:#9aa6b6;">Solaris Urbino 18 E</td><td style="color:#9aa6b6;">Bay 11</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:58%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">58 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">273 / 470 kWh</td>
+<td class="mono" style="color:#9aa6b6;">15:00</td><td>committed 120 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 40 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1120</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 12</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:12%; background:#ec835a;"></span></div><span class="mono" style="width:34px; text-align:right;">12 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">37 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>below floor 20 %</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#ec835a; margin-right:6px;"></span>idle</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1133</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 14</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:65%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">65 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">202 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 160 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1140</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 15</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:70%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">70 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">217 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 170 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1152</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 16</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:88%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">88 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">273 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 230 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1160</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 17</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:74%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">74 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">229 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 190 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1163</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 18</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:69%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">69 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">214 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 170 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1171</td><td style="color:#9aa6b6;">Solaris Urbino 18 E</td><td style="color:#9aa6b6;">Bay 19</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:83%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">83 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">390 / 470 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 300 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 40 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1175</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 20</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:61%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">61 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">189 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">16:20</td><td>committed 130 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1180</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 21</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:79%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">79 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">245 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 200 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1184</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 22</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:35%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">35 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">108 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>reserve hold</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#7c8797; margin-right:6px;"></span>idle</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1190</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 23</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:86%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">86 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">267 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 220 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1192</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 24</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:72%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">72 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">223 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 180 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1201</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 25</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:66%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">66 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">205 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>no V2G charger</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#7c8797; margin-right:6px;"></span>charging 0 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">TLT-1203</td><td style="color:#9aa6b6;">Solaris Urbino 12 E</td><td style="color:#9aa6b6;">Bay 26</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:91%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">91 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">282 / 310 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 240 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 60 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">VAN-208</td><td style="color:#9aa6b6;">e-Crafter</td><td style="color:#9aa6b6;">Yard</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:54%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">54 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">19 / 36 kWh</td>
+<td class="mono" style="color:#9aa6b6;">09:00</td><td>excluded · departure</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#fab219; margin-right:6px;"></span>idle</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr><tr style="">
+<td class="mono" style="font-weight:500;">VAN-211</td><td style="color:#9aa6b6;">e-Crafter</td><td style="color:#9aa6b6;">Yard</td>
+<td style="width:180px;"><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="flex:1;"><span style="width:90%; background:#4db5d6;"></span></div><span class="mono" style="width:34px; text-align:right;">90 %</span></div></td>
+<td class="mono" style="text-align:right; color:#9aa6b6;">32 / 36 kWh</td>
+<td class="mono" style="color:#9aa6b6;">—</td><td>committed 20 kWh</td>
+<td><span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#2fa84f; margin-right:6px;"></span>discharging 11 kW</td><td style="width:14px; padding:6px 4px; color:#7c8797;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c8797" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></td></tr></tbody></table>
+    </div>
+  </section>
+  <div style="display:flex; flex-direction:column; gap:12px; width:420px;">
+    <section class="panel" style="display:flex; flex-direction:column;">
+      <div class="ph"><span>Commitment timeline · next 24 h</span></div>
+      <div style="padding:8px 4px 4px; overflow:hidden;"><svg width="396" height="132" viewBox="0 0 396 132" aria-label="Commitment timeline"><text x="68" y="42" text-anchor="end" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#9aa6b6">Bays 1–6</text><rect x="76" y="30" width="306" height="16" fill="#1b222b" stroke="#273040"/><rect x="76.0" y="32" width="76.5" height="12" rx="2" fill="#2492b5"/><rect x="152.5" y="32" width="102.0" height="12" rx="2" fill="#4db5d6"/><text x="68" y="66" text-anchor="end" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#9aa6b6">Bays 7–12</text><rect x="76" y="54" width="306" height="16" fill="#1b222b" stroke="#273040"/><rect x="76.0" y="56" width="102.0" height="12" rx="2" fill="#4db5d6"/><rect x="241.8" y="56" width="89.2" height="12" rx="2" fill="#186f8c"/><text x="68" y="90" text-anchor="end" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#9aa6b6">Bays 13–18</text><rect x="76" y="78" width="306" height="16" fill="#1b222b" stroke="#273040"/><rect x="76.0" y="80" width="178.5" height="12" rx="2" fill="#4db5d6"/><text x="68" y="114" text-anchor="end" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#9aa6b6">Vans</text><rect x="76" y="102" width="306" height="16" fill="#1b222b" stroke="#273040"/><rect x="101.5" y="104" width="89.2" height="12" rx="2" fill="#4db5d6"/><rect x="229.0" y="104" width="102.0" height="12" rx="2" fill="#2492b5"/><line x1="76.0" x2="76.0" y1="26" y2="126" stroke="#273040"/><text x="76.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">08:00</text><line x1="127.0" x2="127.0" y1="26" y2="126" stroke="#273040"/><text x="127.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">12:00</text><line x1="178.0" x2="178.0" y1="26" y2="126" stroke="#273040"/><text x="178.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">16:00</text><line x1="229.0" x2="229.0" y1="26" y2="126" stroke="#273040"/><text x="229.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">20:00</text><line x1="280.0" x2="280.0" y1="26" y2="126" stroke="#273040"/><text x="280.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">00:00</text><line x1="331.0" x2="331.0" y1="26" y2="126" stroke="#273040"/><text x="331.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">04:00</text><line x1="382.0" x2="382.0" y1="26" y2="126" stroke="#273040"/><text x="382.0" y="22" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="9" fill="#7c8797">08:00</text><line x1="76" x2="76" y1="26" y2="126" stroke="#e6eaf0" stroke-dasharray="2 2"/></svg></div>
+    </section>
+    <section class="panel" style="display:flex; flex-direction:column; flex:1;">
+      <div class="ph"><span>Depot policy</span><span class="chip" style="height:20px; text-transform:none; letter-spacing:0; font-weight:400;">edit</span></div>
+      <div style="padding:10px 12px; display:flex; flex-direction:column; gap:10px; font-size:12px;">
+        <div style="display:flex; justify-content:space-between;"><span>Participation</span><span class="mono" style="color:#9aa6b6;">crisis-only · Readiness and above</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Reserve floor per vehicle</span><span class="mono" style="color:#9aa6b6;">20 % · 62 kWh on 12 m</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Departure protection</span><span class="mono" style="color:#9aa6b6;">90 min before service · ≥ 80 % SoC</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Max site export</span><span class="mono" style="color:#9aa6b6;">8.1 MW · feeder LAS-7 cap</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>Recharge after restoration</span><span class="mono" style="color:#9aa6b6;">staggered · 4 groups · 06:00 ready</span></div>
+        <div style="height:1px; background:#273040;"></div>
+        <div class="lbl">Open requests from crisis centre</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid #324056; border-radius:3px; background:#1b222b;">
+          <span>Raise export to <b class="mono" style="font-weight:500;">6.2 MW</b> for island I4 · proposal #23</span>
+          <span style="display:flex; gap:6px;"><span class="btn primary" style="height:26px; padding:0 10px;">Accept</span><span class="btn" style="height:26px; padding:0 10px;">Decline</span></span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</div>
+</x-dc>
+</body>
+</html>

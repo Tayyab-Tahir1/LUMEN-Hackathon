@@ -95,3 +95,69 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
 - **Schedule**: S4 closed 2 days late vs plan (13 Sep vs 11 Sep). Remaining before the 21 Sep slide: S5–S10 in 8 days
   → S6 agent work and S8 presets may merge; S9 deploy must not slip past 18 Sep.
 - **Next**: S5 `lumen-s5-web` — design canvas, web scaffold, design tokens, authority console shell.
+
+## 2026-09-14 — S5a design canvas (supervisor, `/design`)
+- **Owner**: supervisor. **Scope**: docs/design/canvas/ (7 artboards as `.dc.html`, their Python generators,
+  canvas.json, assembled lumen-design.html).
+- **State**: drafted, awaiting Tayyab's review in the browser; not committed.
+- **Built**: operator console hero 1440×900 (top bar with scenario/islanding/state/clock/agent controls, fleet
+  strip, schematic 119-cell map with islands, flows, sites, layer toggles, cell hover card; survival runway strict
+  Lumen vs site-local baseline; capacity runway stacked area 72 h with essential-demand line; capacity gap tile with
+  levers; tabbed event log + islands table with playback control), agent proposal card 480×880 (why-now, three KPI
+  deltas, setpoint changes, evidence, L1 governance note, approve/edit/reject), fleet depot 1440×900 (KPI strip,
+  vehicle table with SoC bars, 24 h commitment timeline, depot policy, open request), resident app 390×844 everyday +
+  crisis, persona chooser, QR venue screen 1280×720.
+- **Design system fixed**: IBM Plex Sans + Mono; console dark surfaces #0f1216/#151a21/#1b222b, lines #273040;
+  citizen warm light #faf7f2, accents #0f6e8c/#c9622a. Tier palette validated with the dataviz validator (dark mode,
+  all checks pass): T0-D #d55181, T0 #3987e5, T1 #d95926, T2 #199e70, T3 #9085e9, T4 #c98500. Status reserved:
+  good #2fa84f, warning #fab219, serious #ec835a, critical #e0474a. Supply sources one cyan ramp #8ad6ea→#124f66,
+  PV #e3c766. All figures on the boards are from the S4 cold-snap run at tick 32 (08:00, Emergency since 05:48)
+  or plausible placeholders where the API has no field yet (fleet counts, depot rows).
+- **Evidence**: every board screenshotted at frame size in Chrome and corrected (overflow, wrapping, clipped rows);
+  canvas assembled and checked; saved online as artifact "Lumen" (link in chat).
+- **Next**: Tayyab + team review/edit the canvas → export approved boards to docs/design/*.png + README.md →
+  open `lumen-s5-web` and dispatch docs/briefs/S5-lumen-web.md.
+- **Logo (14 Sep, after Tayyab's pick)**: four directions drafted (Horizon, Cell, Beam, Monogram); Tayyab chose **B · Cell**
+  — hexagon outline (stroke 1.8 on a 24 grid) with an energised core r 3.6. Core colour carries city state in product
+  surfaces (cyan normal, amber watch, orange warning, red emergency, green restoration); fixed cyan on dark / teal
+  #0f6e8c on light elsewhere. PWA icon: white mark on teal. Applied to console, depot, persona chooser, QR page;
+  spec sheet is the `Logo.dc.html` board. Helper `logo()` in docs/design/canvas/boards_common.py is the source of truth
+  for S5's `<LumenMark/>` component.
+- **Map (14 Sep, Tayyab's request)**: console map redrawn from the real S1 snapshot (119 cells, 8 district
+  boundaries, 959 sites, feeder edges) projected in Web Mercator onto a stitched Esri World Dark Gray basemap
+  (docs/design/canvas/build_basemap.py, tallinn-dark.jpg, map_extent.json). CARTO raster tiles now require an API
+  key → not usable. Decision for S5: MapLibre GL + deck.gl over a keyless dark basemap (OpenFreeMap vector tiles
+  "dark" style, or Esri Dark Gray raster) with a PMTiles/raster cache of the Tallinn extent for the offline demo;
+  Google Maps rejected (billing key, no offline, weaker deck.gl integration). Arrows on the map = feeder flows from
+  the grid-forming cell into island member cells (edges.json, kW-scaled in the build).
+- **Console interaction model (14 Sep, Tayyab's requests)**: (1) capacity runway redrawn — total available vs
+  essential demand on one axis with the shortfall shaded + one row per source with its own baseline sparkline, now
+  MW and 72 h GWh (no stacked areas); (2) expand control in the map header → full-screen map board
+  (`MapExpanded.dc.html`) with floating KPIs/layers/legend, zoom + scale bar; (3) everything selectable — cell, site,
+  feeder, island, depot, vehicle — opens one inspector drawer (Overview / Telemetry / Power flow / Actions / Log;
+  hover = summary card, click = drawer, double-click = zoom); breaker actions operator-only with second confirmation;
+  (4) normal-day console (`ConsoleNormal.dc.html`): grid-connected, live Elering/Open-Meteo KPIs, 13-signal precursor
+  watchlist, 72 h outlook small multiples with threshold bands, Prevent tile (deficit shaving, L2 playbooks), readiness
+  checklist + agent audit; map shows V2G availability per cell; (5) depot vehicle inspector (`DepotVehicle.dc.html`):
+  bay & charger yard plan, single-line network path vehicle → charger → charger group → transformer → feeder → island,
+  charger/session telemetry, actions incl. "Show on city map". Canvas now 11 boards.
+- **Clickable map prototype (14 Sep)**: `MapPrototype.dc.html` (interactive artboard, play mode) — every cell, T0/T0-D
+  site marker and feeder arrow is clickable and opens the inspector drawer with that object's data from the S1
+  snapshot (population, sites by tier, feeders + caps, island, rotation group; demand/EV figures synthesised from
+  population). Verified in Chrome: clicking Ida-Tallinna Keskhaigla opens the site drawer and highlights kesklinna-c11.
+  Design-runtime gotchas recorded for future boards: two sibling `<sc-if>` blocks at the same level stop the logic
+  from mounting (use a bound `display:` style instead); holes must be written `{{x}}` without inner spaces; keep the
+  logic script to the class only (data as a static field).
+- **Units, map pictograms, print pack (14 Sep)**: all electrical readings now in SI units — feeder inspector shows
+  U 19.4 kV · I 34 A · f 50.00 Hz and the power-flow check as 20.0 → 19.4 kV (−3 %); proposal-card evidence gives
+  I 200 A · U min 19.2 kV; vehicle inspector adds a DC-link row (−60 kW · 698 V · 86 A). No per-unit values remain.
+  Map markers are now pictograms on tier-coloured backgrounds (hospital, telecom, water, fire, police, ambulance;
+  T1 shelters as a quiet stroke-only house on the expanded map), bus depots as a bus glyph, and five indicative
+  110 kV grid supply points (white when grid-connected, red-ringed and dimmed when de-energised). Legend updated.
+  `build_proto.py` had a duplicated module body glued into a string; cleaned to a single copy. Printable pack:
+  `docs/design/Lumen-design-boards.pdf` (A4 landscape, 6 mm margins, 10 pages, cover + captions + design system +
+  open questions) generated by `docs/design/build_pdf.py` from `docs/design/png/`. Canvas republished (v8).
+  Open question added for the team: which 110 kV substations should the twin show, and by name?
+- **Design final (14 Sep, Tayyab)**: boards approved as-is. `docs/design/png/` cropped to exact board size ×2;
+  `docs/design/README.md` written (tokens, logo, map decision + glyph reference, interaction model, units rule,
+  chart rules, open questions); S5 brief gained a "design is final" addendum. Next: open `lumen-s5-web`.

@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <style>
+
+    body { margin:0; background:#faf7f2; color:#1d1a17; font-family:'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif; font-size:14px; -webkit-font-smoothing:antialiased; }
+    a { color:#0f6e8c; } a:hover { color:#0a5269; }
+    .mono { font-family:'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .card { background:#ffffff; border:1px solid #e8e1d6; border-radius:14px; }
+    .lbl { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:#9a928a; font-weight:500; }
+    .h { font-size:15px; font-weight:600; }
+    .sub { font-size:13px; color:#6b645c; }
+    .btn { display:flex; align-items:center; justify-content:center; gap:8px; height:48px; border-radius:12px; font-size:15px; font-weight:600; }
+    .btn.primary { background:#0f6e8c; color:#fff; }
+    .btn.ghost { background:transparent; border:1.5px solid #e8e1d6; color:#1d1a17; }
+    .btn.warm { background:#c9622a; color:#fff; }
+    .pill { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:13px; font-size:12px; font-weight:500; }
+    .navbtn { display:flex; flex-direction:column; align-items:center; gap:3px; flex:1; font-size:10.5px; color:#9a928a; }
+    .navbtn.on { color:#0f6e8c; }
+
+  </style>
+</helmet>
+<div style="width:390px; height:844px; overflow:hidden; display:flex; flex-direction:column; background:#faf7f2; box-sizing:border-box;">
+
+<header style="display:flex; align-items:center; justify-content:space-between; padding:16px 20px 8px;">
+  <div style="display:flex; flex-direction:column; gap:2px;"><span style="font-size:20px; font-weight:600;">Good morning, Mari</span><span class="sub">Tallinn · Mustamäe · Tue 14 Sep</span></div>
+  <span class="pill" style="background:#2fa84f22; color:#1d1a17; border:1px solid #2fa84f;"><span style="width:8px; height:8px; border-radius:50%; background:#2fa84f;"></span>City normal</span>
+</header>
+<main style="display:flex; flex-direction:column; gap:12px; padding:8px 20px 12px; flex:1; overflow:hidden;">
+  <section class="card" style="padding:14px 16px; display:flex; align-items:center; gap:12px; border-color:#f3d9a4; background:#fff8e9;">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#c9622a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h8a2 2 0 1 1-2 2"/></svg>
+    <div style="display:flex; flex-direction:column; gap:2px; flex:1;"><span class="h">Storm warning Thu night</span><span class="sub">Gusts 26 m/s expected. Lumen may ask to pre-charge your EV to 90 % on Thursday.</span></div>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9a928a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+  </section>
+
+  <section class="card" style="padding:14px 16px; display:flex; align-items:center; gap:14px;">
+    <svg width="132" height="132" viewBox="0 0 132 132" aria-label="Battery share"><circle cx="66.0" cy="66.0" r="54" fill="none" stroke="#e8e1d6" stroke-width="12"/><circle cx="66.0" cy="66.0" r="54" fill="none" stroke="#c9622a" stroke-width="12" stroke-dasharray="101.8 339.3" transform="rotate(-90.0 66.0 66.0)" stroke-linecap="butt"/><circle cx="66.0" cy="66.0" r="54" fill="none" stroke="#7fc4d8" stroke-width="12" stroke-dasharray="115.4 339.3" transform="rotate(18.0 66.0 66.0)" stroke-linecap="butt"/><circle cx="66.0" cy="66.0" r="54" fill="none" stroke="#0f6e8c" stroke-width="12" stroke-dasharray="54.3 339.3" transform="rotate(140.4 66.0 66.0)" stroke-linecap="butt"/><text x="66.0" y="62.0" text-anchor="middle" font-family="'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace" font-size="24" font-weight="500" fill="#1d1a17">64 %</text><text x="66.0" y="80.0" text-anchor="middle" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#6b645c">SoC now</text></svg>
+    <div style="display:flex; flex-direction:column; gap:8px; flex:1;">
+      <div><span class="lbl">Škoda Enyaq · 77 kWh</span><div class="h">Plugged in at home</div></div>
+      <div style="display:flex; flex-direction:column; gap:4px; font-size:12.5px;">
+        <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:3px; background:#0f6e8c;"></span>Charging to 80 % by 07:00 (+12 kWh)</span>
+        <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:3px; background:#7fc4d8;"></span>Available to city: 26 kWh</span>
+        <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:3px; background:#c9622a;"></span>Your reserve: 30 %</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
+    <div><span class="lbl">Price now</span><div class="mono" style="font-size:22px; font-weight:500;">8.4 <span style="font-size:12px; color:#6b645c;">c/kWh</span></div></div>
+    <div style="display:flex; gap:10px;"><div style="display:flex; flex-direction:column; align-items:center; gap:2px;"><span class="mono" style="font-size:13px; color:#1d1a17;">9.1</span><span style="font-size:10.5px; color:#9a928a;">09</span></div><div style="display:flex; flex-direction:column; align-items:center; gap:2px;"><span class="mono" style="font-size:13px; color:#c9622a;">11.6</span><span style="font-size:10.5px; color:#9a928a;">10</span></div><div style="display:flex; flex-direction:column; align-items:center; gap:2px;"><span class="mono" style="font-size:13px; color:#c9622a;">12.0</span><span style="font-size:10.5px; color:#9a928a;">11</span></div><div style="display:flex; flex-direction:column; align-items:center; gap:2px;"><span class="mono" style="font-size:13px; color:#2fa84f;">7.2</span><span style="font-size:10.5px; color:#9a928a;">12</span></div><div style="display:flex; flex-direction:column; align-items:center; gap:2px;"><span class="mono" style="font-size:13px; color:#2fa84f;">5.9</span><span style="font-size:10.5px; color:#9a928a;">13</span></div></div>
+  </section>
+
+  <section class="card" style="padding:14px 16px;">
+    <div style="display:flex; justify-content:space-between; align-items:baseline;"><span class="h">Today</span><span class="sub">14.6 kWh · €1.32</span></div>
+    <div style="margin:10px 0 4px;"><svg width="334" height="72" viewBox="0 0 334 72"><rect x="1.0" y="59.5" width="11.9" height="12.5" rx="2" fill="#b9dbe6"/><rect x="14.9" y="62.6" width="11.9" height="9.4" rx="2" fill="#b9dbe6"/><rect x="28.8" y="62.6" width="11.9" height="9.4" rx="2" fill="#b9dbe6"/><rect x="42.8" y="62.6" width="11.9" height="9.4" rx="2" fill="#b9dbe6"/><rect x="56.7" y="59.5" width="11.9" height="12.5" rx="2" fill="#b9dbe6"/><rect x="70.6" y="53.2" width="11.9" height="18.8" rx="2" fill="#b9dbe6"/><rect x="84.5" y="37.6" width="11.9" height="34.4" rx="2" fill="#b9dbe6"/><rect x="98.4" y="28.2" width="11.9" height="43.8" rx="2" fill="#b9dbe6"/><rect x="112.3" y="43.8" width="11.9" height="28.2" rx="2" fill="#b9dbe6"/><rect x="126.2" y="50.1" width="11.9" height="21.9" rx="2" fill="#b9dbe6"/><rect x="140.2" y="53.2" width="11.9" height="18.8" rx="2" fill="#b9dbe6"/><rect x="154.1" y="53.2" width="11.9" height="18.8" rx="2" fill="#b9dbe6"/><rect x="168.0" y="50.1" width="11.9" height="21.9" rx="2" fill="#b9dbe6"/><rect x="181.9" y="53.2" width="11.9" height="18.8" rx="2" fill="#b9dbe6"/><rect x="195.8" y="53.2" width="11.9" height="18.8" rx="2" fill="#b9dbe6"/><rect x="209.8" y="47.0" width="11.9" height="25.0" rx="2" fill="#b9dbe6"/><rect x="223.7" y="34.4" width="11.9" height="37.6" rx="2" fill="#0f6e8c"/><rect x="237.6" y="12.5" width="11.9" height="59.5" rx="2" fill="#0f6e8c"/><rect x="251.5" y="0.0" width="11.9" height="72.0" rx="2" fill="#0f6e8c"/><rect x="265.4" y="6.3" width="11.9" height="65.7" rx="2" fill="#0f6e8c"/><rect x="279.3" y="21.9" width="11.9" height="50.1" rx="2" fill="#0f6e8c"/><rect x="293.2" y="37.6" width="11.9" height="34.4" rx="2" fill="#b9dbe6"/><rect x="307.2" y="50.1" width="11.9" height="21.9" rx="2" fill="#b9dbe6"/><rect x="321.1" y="56.3" width="11.9" height="15.7" rx="2" fill="#b9dbe6"/></svg></div>
+    <div style="display:flex; justify-content:space-between; font-size:11px; color:#9a928a;" class="mono"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    <div class="sub" style="margin-top:8px;">Shift 3 kWh from 17–21 to after 22:00 and save about €9 a month.</div>
+  </section>
+
+  <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:12px;">
+    <section class="card" style="padding:12px 14px;"><span class="lbl">CO₂ avoided</span><div class="mono" style="font-size:20px; font-weight:500;">38 kg</div><span class="sub">this month · grid 312 g/kWh</span></section>
+    <section class="card" style="padding:12px 14px;"><span class="lbl">Projected bill</span><div class="mono" style="font-size:20px; font-weight:500;">€47</div><span class="sub">Sept · −€6 vs Aug</span></section>
+  </div>
+</main>
+
+<nav style="display:flex; align-items:center; height:64px; padding:6px 8px 12px; border-top:1px solid #e8e1d6; background:#ffffff;">
+  <span class="navbtn on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0f6e8c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>Home</span><span class="navbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9a928a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15v-3l2-5h12l2 5v3"/><path d="M4 15h16v3H4z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="16.5" cy="18" r="1.5"/></svg>My EV</span><span class="navbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9a928a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>Outages</span><span class="navbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9a928a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2H4.5L6 17Z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>Alerts</span>
+</nav>
+</div></x-dc>
+</body>
+</html>
