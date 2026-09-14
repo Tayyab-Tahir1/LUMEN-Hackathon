@@ -182,3 +182,37 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
   has no grid import / PV, IslandRecord has no anchor or grid-forming flag → supervisor-run sim extension.
   Worker finding: `MAX_CONCURRENT_RUNS = 2` semaphore wedges the console when abandoned runs pile up → add a TTL
   reaper in the same extension.
+- **S5b API extension (14 Sep, supervisor via Sonnet subagent, verified: 502 tests, ruff clean)**:
+  `GET /cities/{id}/ders` (DER inventory rows + per-fleet-type summary; `sim/lumen_sim/api/der_inventory.py`),
+  `TickRecord.grid_import_kw` / `pv_kw` (PV is a documented empty placeholder in the engine, always 0),
+  `IslandRecord.anchor_cell_id / anchor_asset_id / grid_forming_kw / served_essential_kw / essential_demand_kw`,
+  run registry TTL reaper (`LUMEN_RUN_TTL_MIN`, default 30) + env-configurable `LUMEN_MAX_CONCURRENT_RUNS`,
+  `DELETE /runs/{id}` releases the slot. docs/API.md updated. Web worker told to wire the fleet strip and islands
+  table to these fields in round 2. Uncommitted until "commit S5".
+
+## 2026-09-14 — S5 web scaffold + console shell (worker `lumen-s5-web`, Sonnet; briefs S5-lumen-web.md, S5-fixes.md)
+- **Delivered** (`web/`, 86 source files): Next.js 16.3 + React 19 + TS strict + Tailwind 4; tokens.css from the
+  design spec; `<LumenMark/>`; typed client from OpenAPI (`npm run gen:api`); Zustand run store (ring buffer 320
+  ticks, playback reducer with followLive), WebSocket stream hook (command queue, backoff reconnect); TanStack
+  queries incl. DER inventory and delete-run on scenario change; console shell per the boards: top bar, 8-tile fleet
+  strip (real figures from /cities/tallinn/ders + ticks), MapLibre + deck.gl map (Esri-first basemap with verified
+  vector upgrade + watchdog, pictogram IconLayer from the design GLYPHS, island fills served/shed, anchor-outward
+  flow tree with arrowheads, hover card, inspector drawer shell, layers + legend, expand to full-screen), survival
+  runway (≥ h semantics while streaming, strict KPIs on completion), capacity runway (available vs essential,
+  shortfall band), capacity-gap tile, event log + islands tables, playback bar. Citizen and /qr are placeholders.
+- **Evidence** (supervisor re-ran): `npm run lint` clean · `npx tsc --noEmit` clean · vitest 88/88 (14 files) ·
+  `npm run build` clean · Playwright 2/2 against `make api`. Screenshots docs/design/screens/console-{normal,
+  emergency}.png on a full 288-tick run (emergency at tick 32). Reviews: Opus (map/data) + Sonnet (components) +
+  Sonnet final; all CRITICAL/HIGH items fixed across four rounds (basemap unreachable fallback, inverted-precedence
+  V2G bug, WS drops, seek race, transit-as-islanded, duplicate runs, StrictMode watchdog leak, superseded-run leak).
+- **Bundle**: maplibre+deck 380 KB gz, echarts 281 KB gz, rest 182 KB gz, all dynamic-imported on /console; over
+  the generic 300 KB app budget by design of the mandated stack — accepted.
+- **Findings for the sim** (S6/S8): at tick 32 the cold-snap run has 2 islands, one spanning 116 of 119 cells via
+  its transit backbone — the design boards assumed ~7 compact islands. Either islands_for/transit semantics or the
+  island-formation rule needs a look before the pitch (a city-wide "island" reads as grid-connected). Owner-reserve
+  SoC floors are mirrored client-side from synth_fleet constants; expose them via the DER endpoint in S6.
+- **Carried to S6** (web): zoom-gated small-tier pictograms and hit-target ≥ 24 px, shelter house glyph at expanded
+  zoom, double-click zoom, offline basemap tile cache (`NEXT_PUBLIC_OFFLINE=1` path exists, no tiles fetched),
+  remaining `as` casts at the API boundary, tab bodies (dispatch, power flow, feeders, actions, agent audit,
+  readiness, watchlist), drawer tabs, per-edge flow kW (needs API telemetry).
+- **Next**: commit S5 on Tayyab's word; S6 = console depth + Lumen Agent (parallel `lumen-s6-web` + `lumen-s6-agent`).

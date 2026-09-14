@@ -1,0 +1,97 @@
+/* Lumen design tokens — ported verbatim from docs/design/README.md (final, 14 Sep 2026). No other colours. */
+
+:root {
+  /* console theme (dark ops-room) */
+  --console-bg: #0f1216;
+  --console-panel: #151a21;
+  --console-panel-2: #1b222b;
+  --console-line: #273040;
+  --console-line-2: #324056;
+  --console-ink: #e6eaf0;
+  --console-ink-2: #9aa6b6;
+  --console-ink-3: #7c8797;
+
+  /* citizen theme (light) */
+  --citizen-bg: #faf7f2;
+  --citizen-ink: #1d1a17;
+  --citizen-accent: #0f6e8c;
+  --citizen-accent-2: #c9622a;
+
+  /* tiers — fixed order, CVD-safe */
+  --tier-t0d: #d55181;
+  --tier-t0: #3987e5;
+  --tier-t1: #d95926;
+  --tier-t2: #199e70;
+  --tier-t3: #9085e9;
+  --tier-t4: #c98500;
+
+  /* status — reserved, always icon + label */
+  --status-good: #2fa84f;
+  --status-warn: #fab219;
+  --status-serious: #ec835a;
+  --status-crit: #e0474a;
+
+  /* DER sources */
+  --source-private-ev: #8ad6ea;
+  --source-buses: #4db5d6;
+  --source-taxi: #2492b5;
+  --source-batteries: #186f8c;
+  --source-gensets: #124f66;
+  --source-pv: #e3c766;
+
+  /* map */
+  --map-island-fill: #1d7d6b;
+  --map-island-fill-alpha: 0.38;
+  --map-island-stroke: #3fc2a8;
+  --map-rotation-fill: #8a8a2a;
+  --map-rotation-fill-alpha: 0.28;
+  --map-rotation-stroke: #a9a93c;
+  --map-dark-fill: #0d1117;
+  --map-dark-fill-alpha: 0.45;
+  --map-dark-stroke: #334155;
+  --map-district-dashed: #3a4657;
+  --map-feeder-flow: #8ad6ea;
+  --map-selected: #ffffff;
+  --map-v2g-min-alpha: 0.08;
+  --map-v2g-max-alpha: 0.5;
+
+  /* city state (logo core, badges) */
+  --city-normal: #8ad6ea;
+  --city-watch: #fab219;
+  --city-warning: #ec835a;
+  --city-emergency: #e0474a;
+  --city-restoration: #2fa84f;
+
+  /* type */
+  --font-sans:
+    "IBM Plex Sans", "IBM Plex Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --font-mono:
+    "IBM Plex Mono", "IBM Plex Mono Fallback", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+  --text-console-body: 12px;
+  --text-citizen-body: 14.5px;
+
+  /* spacing / radii / chrome (from the boards) */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --line-width: 1px;
+  --chip-height: 24px;
+  --tab-bar-height: 30px;
+  --drawer-width: 360px;
+  --drawer-bg: rgba(21, 26, 33, 0.97);
+
+  /* motion */
+  --duration-fast: 150ms;
+  --duration-normal: 300ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* cell state fills used by the map layer + legend swatches (derived from the map tokens above) */
+:root {
+  --cell-energised: var(--map-island-fill);
+  --cell-islanded: var(--map-island-fill);
+  --cell-rotation: var(--map-rotation-fill);
+  --cell-dark: var(--map-dark-fill);
+  --cell-forced-off: var(--status-crit);
+}

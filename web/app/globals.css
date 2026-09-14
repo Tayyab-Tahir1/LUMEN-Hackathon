@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@theme inline {
+  --color-console-bg: var(--console-bg);
+  --color-console-panel: var(--console-panel);
+  --color-console-panel-2: var(--console-panel-2);
+  --color-console-line: var(--console-line);
+  --color-console-line-2: var(--console-line-2);
+  --color-console-ink: var(--console-ink);
+  --color-console-ink-2: var(--console-ink-2);
+  --color-console-ink-3: var(--console-ink-3);
+
+  --color-citizen-bg: var(--citizen-bg);
+  --color-citizen-ink: var(--citizen-ink);
+  --color-citizen-accent: var(--citizen-accent);
+  --color-citizen-accent-2: var(--citizen-accent-2);
+
+  --color-tier-t0d: var(--tier-t0d);
+  --color-tier-t0: var(--tier-t0);
+  --color-tier-t1: var(--tier-t1);
+  --color-tier-t2: var(--tier-t2);
+  --color-tier-t3: var(--tier-t3);
+  --color-tier-t4: var(--tier-t4);
+
+  --color-status-good: var(--status-good);
+  --color-status-warn: var(--status-warn);
+  --color-status-serious: var(--status-serious);
+  --color-status-crit: var(--status-crit);
+
+  --color-city-normal: var(--city-normal);
+  --color-city-watch: var(--city-watch);
+  --color-city-warning: var(--city-warning);
+  --color-city-emergency: var(--city-emergency);
+  --color-city-restoration: var(--city-restoration);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--console-bg);
+  color: var(--console-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-console-body);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: var(--map-feeder-flow);
+  color: var(--console-bg);
+}
