@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException
 
 from lumen_sim.api import personas as personas_module
+from lumen_sim.api.der_inventory import DEFAULT_SCENARIO_ID, build_der_inventory
 from lumen_sim.api.rate_limit import rate_limit
 from lumen_sim.api.registry import build_context, scenario_description, scenario_ids
 from lumen_sim.api.schemas import (
@@ -17,6 +18,7 @@ from lumen_sim.api.schemas import (
     CapacityGapResponse,
     CitySummary,
     ConsumerPersonaResponse,
+    DerInventoryResponse,
     ScenarioSummary,
 )
 from lumen_sim.data import elering, weather
@@ -45,6 +47,22 @@ def get_city(city_id: str) -> City:
         return augment_with_synthetic_assets(load_city(city_id))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/cities/{city_id}/ders", response_model=DerInventoryResponse, operation_id="get_city_ders")
+def get_city_ders(city_id: str, scenario_id: str = DEFAULT_SCENARIO_ID) -> DerInventoryResponse:
+    """DER inventory for the twin (docs/API.md): run-invariant, built fresh from `scenario_id`'s
+    static fleet -- no run needs to exist. Defaults to the cold-snap preset, the same fleet the
+    Tallinn twin's runs use by default; gensets/backup batteries are sized off that scenario's
+    coldest hour, so a different `scenario_id` can return different genset/battery rows (the EV
+    fleet itself does not vary by scenario)."""
+    if city_id not in _SUPPORTED_CITIES:
+        raise HTTPException(status_code=404, detail=f"no city {city_id}")
+    try:
+        ctx = build_context(scenario_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return build_der_inventory(city_id, ctx)
 
 
 @router.get("/scenarios", response_model=list[ScenarioSummary], operation_id="list_scenarios")

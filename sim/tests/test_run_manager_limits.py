@@ -1,11 +1,16 @@
 """M1: RunManager concurrency cap (Semaphore(2)) and in-memory run cap (MAX_RUNS=20, evicting only
-completed/failed runs). Uses a fake blocking stepper so concurrency behaviour is deterministic
-instead of racing against real MILP/stepper wall-clock time."""
+completed/failed runs), plus the TTL reaper and DELETE-releases-the-slot hygiene. Uses a fake
+blocking stepper so concurrency behaviour is deterministic instead of racing against real
+MILP/stepper wall-clock time."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import threading
 import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 from lumen_sim.api import runs as runs_module
@@ -131,3 +136,111 @@ def test_delete_removes_a_run(monkeypatch):
 def test_delete_unknown_run_returns_false():
     manager = RunManager()
     assert manager.delete("does-not-exist") is False
+
+
+def test_max_concurrent_runs_and_run_ttl_are_configurable_via_env():
+    """Both are read once at import time (module-level constants, docs/API.md "Run registry
+    limits") -- checked in a subprocess so this test never mutates the live `lumen_sim.api.runs`
+    module every other test in this file/session shares (including `routes_runs.manager`'s
+    module-level `RunManager()` singleton)."""
+    script = (
+        "import os; "
+        "os.environ['LUMEN_MAX_CONCURRENT_RUNS'] = '5'; "
+        "os.environ['LUMEN_RUN_TTL_MIN'] = '10'; "
+        "from lumen_sim.api import runs as m; "
+        "print(m.MAX_CONCURRENT_RUNS, m.RUN_TTL_MIN)"
+    )
+    sim_root = Path(__file__).resolve().parents[1]  # sim/ -- so `import lumen_sim` resolves
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True, cwd=sim_root,
+    )
+    assert result.stdout.split() == ["5", "10.0"]
+
+
+def test_creating_a_third_run_at_concurrency_two_leaves_it_pending_and_deleting_one_starts_it(
+    monkeypatch,
+):
+    """The exact scenario docs/API.md's "Run registry limits" describes: two runs occupy both
+    concurrency slots, a third is created and stays `pending`, and `DELETE /runs/{id}` on one of
+    the running two immediately frees its slot for the pending run to start."""
+    gate = threading.Event()
+    monkeypatch.setattr(runs_module, "build_stepper", lambda ctx, n_ticks: _BlockingStepper(gate))
+    monkeypatch.setattr(runs_module, "compute_kpis", lambda **kwargs: {})
+
+    manager = RunManager()
+    r1 = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    r2 = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert _wait_until(lambda: r1.status == "running" and r2.status == "running")
+
+    r3 = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert r3.status == "pending"
+
+    assert manager.delete(r1.id) is True
+    assert manager.get(r1.id) is None
+    assert _wait_until(lambda: r3.status == "running")
+
+    gate.set()
+    assert _wait_until(lambda: r2.status == "completed" and r3.status == "completed")
+
+
+def test_reap_stale_drops_old_completed_runs(monkeypatch):
+    monkeypatch.setattr(runs_module, "compute_kpis", lambda **kwargs: {})
+    manager = RunManager()
+    run = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert _wait_until(lambda: run.status == "completed")
+    run.last_accessed_at = datetime.now(UTC) - timedelta(minutes=runs_module.RUN_TTL_MIN + 1)
+
+    assert manager.reap_stale() == 1
+    assert manager.get(run.id) is None
+
+
+def test_reap_stale_leaves_fresh_completed_runs_alone(monkeypatch):
+    monkeypatch.setattr(runs_module, "compute_kpis", lambda **kwargs: {})
+    manager = RunManager()
+    run = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert _wait_until(lambda: run.status == "completed")
+
+    assert manager.reap_stale() == 0
+    assert manager.get(run.id) is not None
+
+
+def test_reap_stale_cancels_old_pending_runs_before_they_ever_start(monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(runs_module, "build_stepper", lambda ctx, n_ticks: _BlockingStepper(gate))
+    monkeypatch.setattr(runs_module, "compute_kpis", lambda **kwargs: {})
+    monkeypatch.setattr(runs_module, "MAX_CONCURRENT_RUNS", 1)
+
+    manager = RunManager()
+    r1 = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert _wait_until(lambda: r1.status == "running")
+
+    r2 = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert r2.status == "pending"
+    r2.last_accessed_at = datetime.now(UTC) - timedelta(minutes=runs_module.RUN_TTL_MIN + 1)
+
+    assert manager.reap_stale() == 1
+    assert manager.get(r2.id) is None
+
+    # r2's background thread must notice the cancellation and give up -- never flip to "running",
+    # even once r1 finishes and its slot becomes free.
+    gate.set()
+    assert _wait_until(lambda: r1.status == "completed")
+    time.sleep(runs_module._SEMAPHORE_POLL_S * 3)
+    assert r2.status == "pending"
+
+
+def test_reap_stale_never_touches_a_running_run(monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(runs_module, "build_stepper", lambda ctx, n_ticks: _BlockingStepper(gate))
+    monkeypatch.setattr(runs_module, "compute_kpis", lambda **kwargs: {})
+
+    manager = RunManager()
+    run = manager.create(FAST_SCENARIO, FAST_CONTROLLER, max_ticks=1)
+    assert _wait_until(lambda: run.status == "running")
+    run.last_accessed_at = datetime.now(UTC) - timedelta(minutes=runs_module.RUN_TTL_MIN + 1)
+
+    assert manager.reap_stale() == 0
+    assert manager.get(run.id) is not None
+
+    gate.set()
+    assert _wait_until(lambda: run.status == "completed")

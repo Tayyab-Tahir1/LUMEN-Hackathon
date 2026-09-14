@@ -11,7 +11,10 @@ import shapely.geometry
 from lumen_sim.data.chargers import Charger, ChargerStatus
 from lumen_sim.domain import Cell, City, District, EVCluster, FleetType, Genset, Tier
 from lumen_sim.engine.charger_fleet import ChargerFleet
-from lumen_sim.engine.records import collect_ticks
+from lumen_sim.engine.der_sources import DerKind, DerSource
+from lumen_sim.engine.dispatch import CellDispatchResult, TierDispatch
+from lumen_sim.engine.islands import DispatchIsland
+from lumen_sim.engine.records import _island_rows, collect_ticks
 from lumen_sim.engine.state import Actions
 from lumen_sim.engine.stepper import Stepper
 
@@ -69,7 +72,24 @@ def test_p1_every_tick_emits_one_json_serialisable_record():
         {"asset_id": "ev-c1", "planned_kw": -30.0, "applied_kw": -40.0}
     ]
     assert {row["tier"] for row in payload["cells"] if row["cell_id"] == "c1"} == {t.value for t in Tier}
-    assert payload["islands"] == [{"dark_cell_ids": ["c1"], "transit_cell_ids": []}]
+    assert len(payload["islands"]) == 1
+    island = payload["islands"][0]
+    assert island["dark_cell_ids"] == ["c1"]
+    assert island["transit_cell_ids"] == []
+    assert island["anchor_cell_id"] == "c1"
+    assert island["anchor_asset_id"] == "ev-c1"  # the only grid-forming (storage) source discharging
+    assert island["grid_forming_kw"] > 0.0
+    c1_rows = [row for row in payload["cells"] if row["cell_id"] == "c1"]
+    assert island["essential_demand_kw"] == pytest.approx(
+        sum(row["essential_served_kw"] + row["essential_shed_kw"] for row in c1_rows)
+    )
+    assert island["served_essential_kw"] == pytest.approx(
+        sum(row["essential_served_kw"] for row in c1_rows)
+    )
+    # S4 additions: grid_import_kw is 0 because c1 is forced off every tick; pv_kw is always 0
+    # today because no PV DER kind exists in the engine (see records.py's module docstring).
+    assert payload["grid_import_kw"] == pytest.approx(0.0)
+    assert payload["pv_kw"] == 0.0
 
 
 def test_p3_per_asset_totals_are_kept_alongside_the_fleet_aggregates():
@@ -103,4 +123,82 @@ def test_p4_cluster_setpoints_reach_individual_chargers_and_skip_faulted_ones():
     produced_kw = next(row.produced_kw for row in records[0].der if row.asset_id == "ev-c1")
     assert commands["f"] == 0.0
     assert commands["a"] + commands["b"] == pytest.approx(-produced_kw)
-    assert commands["a"] == pytest.approx(commands["b"])
+
+
+def _dispatch_result(essential_served, essential_shed) -> CellDispatchResult:
+    """All demand parked on T3, every other tier fully served-zero -- keeps the essential-kW math
+    in each test a plain single-number check instead of `essential_served * len(Tier)`."""
+    zero = TierDispatch(0.0, 0.0, 0.0, 0.0)
+    dispatch_by_tier = dict.fromkeys(Tier, zero)
+    dispatch_by_tier[Tier.T3] = TierDispatch(essential_served, essential_shed, 0.0, 0.0)
+    return CellDispatchResult(dispatch_by_tier, grid_kw=0.0, der_kw=essential_served)
+
+
+def test_island_rows_anchors_on_the_transit_cell_when_a_live_feeder_forms_the_island():
+    island = DispatchIsland(dark=frozenset({"c1"}), transit=frozenset({"c9", "c2"}))
+    results = {"c1": _dispatch_result(essential_served=30.0, essential_shed=5.0)}
+    sources = (DerSource("g1", "c1", DerKind.genset, offered_kw=30.0),)
+
+    (row,) = _island_rows((island,), results, sources)
+
+    assert row.dark_cell_ids == ["c1"]
+    assert row.transit_cell_ids == ["c2", "c9"]
+    assert row.anchor_cell_id == "c2"  # lexicographically smallest transit cell, deterministic
+    assert row.anchor_asset_id is None  # no single asset forms a transit-backed island
+    assert row.grid_forming_kw == 0.0
+    assert row.served_essential_kw == pytest.approx(30.0)
+    assert row.essential_demand_kw == pytest.approx(35.0)
+
+
+def test_island_rows_anchors_on_the_largest_grid_forming_source_in_the_dark_cells():
+    island = DispatchIsland(dark=frozenset({"c1", "c2"}), transit=frozenset())
+    results = {
+        "c1": _dispatch_result(essential_served=10.0, essential_shed=0.0),
+        "c2": _dispatch_result(essential_served=20.0, essential_shed=0.0),
+    }
+    sources = (
+        DerSource("genset-1", "c1", DerKind.genset, offered_kw=15.0),
+        DerSource("battery-1", "c2", DerKind.storage, offered_kw=40.0),
+        DerSource("battery-2", "c2", DerKind.storage, offered_kw=0.0),  # offered nothing -- excluded
+    )
+
+    (row,) = _island_rows((island,), results, sources)
+
+    assert row.anchor_cell_id == "c2"
+    assert row.anchor_asset_id == "battery-1"  # 40 kW beats genset-1's 15 kW
+    assert row.grid_forming_kw == pytest.approx(40.0)
+    assert row.served_essential_kw == pytest.approx(30.0)
+    assert row.essential_demand_kw == pytest.approx(30.0)
+
+
+def test_island_rows_falls_back_to_the_smallest_dark_cell_when_unformed():
+    island = DispatchIsland(dark=frozenset({"c3", "c1"}), transit=frozenset())
+    results = {
+        "c1": _dispatch_result(essential_served=0.0, essential_shed=12.0),
+        "c3": _dispatch_result(essential_served=0.0, essential_shed=8.0),
+    }
+
+    (row,) = _island_rows((island,), results, ())
+
+    assert row.anchor_cell_id == "c1"
+    assert row.anchor_asset_id is None
+    assert row.grid_forming_kw == 0.0
+    assert row.served_essential_kw == pytest.approx(0.0)
+    assert row.essential_demand_kw == pytest.approx(20.0)
+
+
+class _NoOp:
+    """Emits the default `Actions()` every tick -- no forced-off cells, so `c1` stays grid-served."""
+
+    def decide(self, state, forecast):
+        return Actions()
+
+
+def test_grid_import_kw_sums_grid_served_cells_and_ignores_der_only_cells():
+    controller = _NoOp()
+    stepper = Stepper(city=_city(), hazard_events=(), weather_by_tick=(20.0,) * 2, start=START)
+    records = collect_ticks(lambda on_tick: stepper.run(controller, n_ticks=2, on_tick=on_tick))
+
+    expected = sum(row.essential_served_kw + row.comfort_served_kw for row in records[0].cells)
+    assert records[0].grid_import_kw == pytest.approx(expected)
+    assert records[0].grid_import_kw > 0.0

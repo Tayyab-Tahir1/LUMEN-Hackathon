@@ -6,10 +6,11 @@ and keep its `TickRecord`s + KPIs in memory for the REST/WebSocket layer to serv
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from lumen_sim.api.registry import ScenarioContext, build_context, build_controller
@@ -31,9 +32,18 @@ RunStatus = Literal["pending", "running", "completed", "failed"]
 
 # M1: hackathon demo scope limits (docs/API.md "Run registry limits") -- a single process still
 # needs *some* ceiling on concurrent MILP solves and total in-memory runs, even without real
-# persistence or a job queue.
-MAX_CONCURRENT_RUNS = 2
+# persistence or a job queue. Both are env-configurable so a deployed process can be tuned without
+# a code change; each is read once at import time, matching how the rest of this module already
+# treats these as process-wide constants.
+MAX_CONCURRENT_RUNS = int(os.environ.get("LUMEN_MAX_CONCURRENT_RUNS", "2"))
 MAX_RUNS = 20
+# TTL reaper (docs/API.md "Run registry limits"): how long a run may sit unread before it is
+# garbage-collected, keyed off `Run.last_accessed_at` rather than `created_at` so a run someone is
+# actively polling never expires out from under them.
+RUN_TTL_MIN = float(os.environ.get("LUMEN_RUN_TTL_MIN", "30"))
+# How often a still-`pending` run's background thread rechecks whether it has been cancelled
+# (deleted, or TTL-reaped) instead of blocking forever on the concurrency semaphore.
+_SEMAPHORE_POLL_S = 0.5
 
 # S4-fixes H2: a cyber attack corrupts the SCADA picture, so a real DSO falls back to manual/local
 # control for the affected substations (docs/PLAN.md §6.5) -- an optimiser cannot trust corrupted
@@ -130,6 +140,15 @@ class Run:
     actions_log: list[ActionDecision] = field(default_factory=list)
     cell_overrides: list[CellOverride] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    last_accessed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # Concurrency-slot bookkeeping (guarded by `RunManager._lock`, never read/written elsewhere):
+    # `cancel_event` lets `delete()`/the TTL reaper tell a still-`pending` run's background thread
+    # to stop waiting on the semaphore instead of leaking a thread blocked on it forever;
+    # `slot_acquired`/`slot_released` make releasing that run's permit idempotent regardless of
+    # whether the background thread or the manager gets there first.
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+    slot_acquired: bool = False
+    slot_released: bool = False
 
     def shelter_sites(self) -> list[Site]:
         return [s for s in self.ctx.city.sites if s.kind == "shelter"]
@@ -138,7 +157,7 @@ class Run:
 class RunManager:
     """In-memory run store. One process, one demo: no persistence -- a hackathon session's runs
     comfortably fit in memory for its lifetime (documented scope limit, matching
-    `powerflow.PowerflowCache`'s same call). Two scope limits keep a single process from being
+    `powerflow.PowerflowCache`'s same call). Three scope limits keep a single process from being
     overwhelmed (docs/API.md "Run registry limits"):
 
     - At most `MAX_CONCURRENT_RUNS` runs actually execute (build a `Stepper`, possibly solve a
@@ -149,6 +168,11 @@ class RunManager:
       least-recently-created run that is already `"completed"` or `"failed"`. A `"pending"` or
       `"running"` run is never evicted -- if every run in the registry is still live, the registry
       is allowed to briefly exceed `MAX_RUNS` rather than drop in-flight work.
+    - `reap_stale()` (invoked opportunistically on every `create()`) drops `completed`/`failed`
+      runs whose `last_accessed_at` is older than `RUN_TTL_MIN` minutes, and cancels any `pending`
+      run stale by the same clock so its background thread gives up waiting on the semaphore
+      instead of queuing forever. `running` runs are left alone -- there is no safe way to
+      interrupt a `Stepper` mid-solve from another thread.
     """
 
     def __init__(self) -> None:
@@ -163,6 +187,7 @@ class RunManager:
         n_ticks = total_ticks if max_ticks is None else max(1, min(max_ticks, total_ticks))
         run = Run(id=str(uuid.uuid4()), scenario_id=scenario_id, controller_name=controller_name,
                   n_ticks=n_ticks, ctx=ctx)
+        self.reap_stale()
         with self._lock:
             self._evict_oldest_finished_if_full()
             self._runs[run.id] = run
@@ -182,8 +207,40 @@ class RunManager:
         oldest = min(finished, key=lambda r: r.created_at)
         del self._runs[oldest.id]
 
+    def reap_stale(self) -> int:
+        """TTL sweep (docs/API.md "Run registry limits"): drops `completed`/`failed` runs whose
+        `last_accessed_at` is older than `RUN_TTL_MIN` minutes, and cancels (see `delete()`) any
+        `pending` run stale by the same clock -- a run nobody has polled in `RUN_TTL_MIN` minutes
+        is presumed abandoned. `running` runs are never touched. Returns the number of runs
+        dropped. Called opportunistically from `create()` rather than off a background timer
+        thread -- matching this module's existing "no scheduler, no persistence" demo scope."""
+        cutoff = datetime.now(UTC) - timedelta(minutes=RUN_TTL_MIN)
+        with self._lock:
+            stale = [
+                run for run in self._runs.values()
+                if run.last_accessed_at < cutoff and run.status in ("completed", "failed", "pending")
+            ]
+            for run in stale:
+                del self._runs[run.id]
+        for run in stale:
+            run.cancel_event.set()
+            self._release_slot(run)
+        return len(stale)
+
     def _execute(self, run: Run) -> None:
-        self._semaphore.acquire()
+        while True:
+            if self._semaphore.acquire(timeout=_SEMAPHORE_POLL_S):
+                break
+            if run.cancel_event.is_set():
+                return  # deleted/reaped while still queued -- never acquired a slot, never ran
+        with self._lock:
+            run.slot_acquired = True
+            cancelled = run.cancel_event.is_set()
+        if cancelled:
+            # Cancelled in the instant between the acquire above and this check -- release the
+            # slot we just took and stop before doing any real (and now-pointless) work.
+            self._release_slot(run)
+            return
         try:
             run.status = "running"
             controller = build_controller(run.controller_name, run.ctx)
@@ -203,10 +260,23 @@ class RunManager:
             run.status = "failed"
             run.error = str(exc)
         finally:
-            self._semaphore.release()
+            self._release_slot(run)
+
+    def _release_slot(self, run: Run) -> None:
+        """Releases `run`'s concurrency-semaphore permit at most once, whichever of `_execute`'s
+        own `finally` or an external `delete()`/`reap_stale()` call gets here first -- idempotent
+        so a run torn down early can never double-release into the semaphore."""
+        with self._lock:
+            if not run.slot_acquired or run.slot_released:
+                return
+            run.slot_released = True
+        self._semaphore.release()
 
     def get(self, run_id: str) -> Run | None:
-        return self._runs.get(run_id)
+        run = self._runs.get(run_id)
+        if run is not None:
+            run.last_accessed_at = datetime.now(UTC)
+        return run
 
     def get_or_404(self, run_id: str) -> Run:
         run = self.get(run_id)
@@ -215,6 +285,15 @@ class RunManager:
         return run
 
     def delete(self, run_id: str) -> bool:
-        """Removes a run regardless of its status. Returns whether it existed."""
+        """Removes a run regardless of its status, and immediately releases its concurrency slot
+        (docs/API.md "Run registry limits") rather than waiting for an orphaned background thread
+        to finish naturally: a `running` run's slot is freed right away for a queued `pending` run
+        to take, and a `pending` run's own thread is told (`cancel_event`) to stop waiting on the
+        semaphore instead of ever starting real work. Returns whether the run existed."""
         with self._lock:
-            return self._runs.pop(run_id, None) is not None
+            run = self._runs.pop(run_id, None)
+        if run is None:
+            return False
+        run.cancel_event.set()
+        self._release_slot(run)
+        return True

@@ -317,6 +317,7 @@ class Stepper:
                     import_cap_shed_kw=dispatch.import_cap_shed_kw,
                     risk=self._risk_scores(risk_machine, tick),
                     activated_shelter_ids=active_shelters,
+                    sources=sources,
                 ))
 
         return ScenarioResult(

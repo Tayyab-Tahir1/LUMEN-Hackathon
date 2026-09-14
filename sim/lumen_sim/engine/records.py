@@ -4,6 +4,12 @@
 charging, so SoC and fuel are *end-of-tick* values and consecutive records form a trajectory. Nothing
 here carries tuple keys or enum keys: every mapping is flattened into rows, so `model_dump_json()`
 is the wire format.
+
+`TickRecord.pv_kw` is always `0.0`: no PV asset kind is wired into the engine anywhere today --
+`data.synth_fleet.build_pv_and_batteries` is a documented S8 placeholder that always returns `()`,
+`domain.PV` is never added to a `DerFleet`, and `Stepper` carries no PV field to derive production
+from. The field exists so the API shape doesn't have to change again once PV synthesis lands; see
+docs/API.md.
 """
 
 from __future__ import annotations
@@ -17,9 +23,15 @@ from pydantic import BaseModel, Field
 from lumen_sim.domain import Battery, EVCluster, Genset, Tier
 from lumen_sim.engine.charger_fleet import ChargerFleet
 from lumen_sim.engine.der_dynamics import v2g_pool_capacity_kwh
+from lumen_sim.engine.der_sources import DerKind, DerSource
 from lumen_sim.engine.dispatch import CellDispatchResult
 from lumen_sim.engine.islands import DispatchIsland
 from lumen_sim.engine.state import Actions
+
+# Mirrors `tick_dispatch.GRID_FORMING_KINDS` (engine must not import the API layer back, and this
+# is the only other module that needs the concept -- to pick each island's anchor asset for the
+# record, see `_island_rows`). PV would join this set once/if the engine ever gains a PV DER kind.
+_GRID_FORMING_KINDS = frozenset({DerKind.genset, DerKind.storage})
 
 
 class CellTierRecord(BaseModel):
@@ -32,8 +44,29 @@ class CellTierRecord(BaseModel):
 
 
 class IslandRecord(BaseModel):
+    """One coordinated-dispatch island (empty for site-local ticks -- see `TickDispatch.islands`'s
+    docstring). `anchor_*`/`grid_forming_kw` identify whatever actually sets the island's
+    voltage/frequency reference this tick (`tick_dispatch.island_has_grid_former`'s same two
+    cases):
+
+    - A live transit cell ties the island back to the grid -- `anchor_cell_id` is that transit
+      cell (lexicographically smallest, for determinism), `anchor_asset_id` is `None` (there is no
+      single DER asset forming it) and `grid_forming_kw` is `0.0`.
+    - Otherwise the highest-offered genset/storage source inside the island's dark cells forms it
+      -- `anchor_cell_id`/`anchor_asset_id` are that asset's cell/id and `grid_forming_kw` is its
+      offered kW this tick.
+    - An unformed island (no transit tie, no committed grid-forming source -- everything inside it
+      goes unserved) still gets a location: `anchor_cell_id` falls back to its lexicographically
+      smallest dark cell, `anchor_asset_id` stays `None`, `grid_forming_kw` is `0.0`.
+    """
+
     dark_cell_ids: list[str]
     transit_cell_ids: list[str]
+    anchor_cell_id: str
+    anchor_asset_id: str | None = None
+    grid_forming_kw: float = 0.0
+    served_essential_kw: float = 0.0  # essential kW actually served across the island's dark cells
+    essential_demand_kw: float = 0.0  # essential kW demanded across the island's dark cells
 
 
 class DerAssetRecord(BaseModel):
@@ -90,6 +123,8 @@ class TickRecord(BaseModel):
     import_cap_shed_kw: float
     risk: dict[str, float] = Field(default_factory=dict)  # placeholder for S4's risk scores
     activated_shelter_ids: list[str] = Field(default_factory=list)  # S4-fixes M4
+    grid_import_kw: float = 0.0  # sum of every cell's grid_kw this tick; 0.0 whenever the grid is down
+    pv_kw: float = 0.0  # total PV output this tick -- always 0.0 today, see the module docstring
 
 
 def collect_ticks(run: Callable[[Callable[[TickRecord], None]], object]) -> list[TickRecord]:
@@ -123,6 +158,7 @@ def build_tick_record(
     import_cap_shed_kw: float,
     risk: dict[str, float] | None = None,
     activated_shelter_ids: frozenset[str] | None = None,
+    sources: tuple[DerSource, ...] = (),
 ) -> TickRecord:
     return TickRecord(
         tick=tick,
@@ -133,10 +169,7 @@ def build_tick_record(
         tier_exempt=actions.tier_exempt,
         islanding_mode=actions.islanding_mode,
         damaged_edges=sorted(sorted(edge) for edge in damaged_edges),
-        islands=[
-            IslandRecord(dark_cell_ids=sorted(i.dark), transit_cell_ids=sorted(i.transit))
-            for i in islands
-        ],
+        islands=_island_rows(islands, results, sources),
         cells=[
             CellTierRecord(
                 cell_id=cell_id, tier=tier.value,
@@ -167,7 +200,50 @@ def build_tick_record(
         import_cap_shed_kw=import_cap_shed_kw,
         risk=risk or {},
         activated_shelter_ids=sorted(activated_shelter_ids or ()),
+        grid_import_kw=sum(result.grid_kw for result in results.values()),
+        pv_kw=0.0,  # no PV DER kind exists in the engine yet -- see the module docstring
     )
+
+
+def _island_rows(
+    islands: tuple[DispatchIsland, ...],
+    results: dict[str, CellDispatchResult],
+    sources: tuple[DerSource, ...],
+) -> list[IslandRecord]:
+    rows = []
+    for island in islands:
+        served_essential_kw = 0.0
+        essential_demand_kw = 0.0
+        for cell_id in island.dark:
+            result = results.get(cell_id)
+            if result is None:
+                continue
+            for tier_dispatch in result.dispatch_by_tier.values():
+                served_essential_kw += tier_dispatch.essential_served_kw
+                essential_demand_kw += tier_dispatch.essential_served_kw + tier_dispatch.essential_shed_kw
+
+        grid_forming_sources = sorted(
+            (
+                s for s in sources
+                if s.cell_id in island.dark and s.kind in _GRID_FORMING_KINDS and s.offered_kw > 0
+            ),
+            key=lambda s: (-s.offered_kw, s.asset_id),
+        )
+        if island.transit:
+            anchor_cell_id, anchor_asset_id, grid_forming_kw = min(island.transit), None, 0.0
+        elif grid_forming_sources:
+            top = grid_forming_sources[0]
+            anchor_cell_id, anchor_asset_id, grid_forming_kw = top.cell_id, top.asset_id, top.offered_kw
+        else:
+            anchor_cell_id, anchor_asset_id, grid_forming_kw = min(island.dark), None, 0.0
+
+        rows.append(IslandRecord(
+            dark_cell_ids=sorted(island.dark), transit_cell_ids=sorted(island.transit),
+            anchor_cell_id=anchor_cell_id, anchor_asset_id=anchor_asset_id,
+            grid_forming_kw=grid_forming_kw, served_essential_kw=served_essential_kw,
+            essential_demand_kw=essential_demand_kw,
+        ))
+    return rows
 
 
 def _der_rows(

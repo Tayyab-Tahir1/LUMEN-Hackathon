@@ -11,10 +11,11 @@ OpenAPI schema in S5). All request/response bodies are pydantic-validated.
 | GET | `/health` | liveness check |
 | GET | `/cities` | `[{id, name}]` — only `tallinn` today |
 | GET | `/cities/{id}` | full twin: districts, cells, sites, edges (the domain `City` model) |
+| GET | `/cities/{id}/ders` | `{city_id, scenario_id, ders: [...], summary: {...}}` — DER inventory for the twin, run-invariant (see "DER inventory" below) |
 | GET | `/scenarios` | S2/S3 presets + S4 historical case library, with narrative fields |
 | POST | `/runs` | `{scenario_id, controller_name, max_ticks?}` → `{run_id, status, n_ticks}`. Runs the `Stepper` in a background thread; `max_ticks` caps the run short of the scenario's full horizon (demo/smoke use — omit for the full horizon). Returns immediately even at the concurrency cap (see "Run registry limits" below) — the run starts life as `status: "pending"`. |
 | GET | `/runs/{id}` | `{status, ticks_completed, error?, kpis?}` — `kpis` is populated once `status == "completed"` |
-| DELETE | `/runs/{id}` | removes a run from memory regardless of status; 204 on success, 404 for an unknown id |
+| DELETE | `/runs/{id}` | removes a run from memory regardless of status and immediately releases its concurrency slot (see "Run registry limits" below); 204 on success, 404 for an unknown id |
 | GET | `/runs/{id}/ticks/{t}` | the full `TickRecord` for tick `t` — 404 for a negative tick or an unknown run, **425 Too Early** for `t >= ticks_completed` (not computed yet) |
 | GET | `/runs/{id}/powerflow/{t}` | pandapower voltage/loading validation for tick `t`'s dispatched injections, cached per `(run_id, t)` — same 404 vs 425 split as `/ticks/{t}` |
 | GET | `/runs/{id}/capacity-gap` | the capacity-gap KPI for this run's scenario/fleet — needs no computed ticks, works even on a `"pending"`/`"running"` run |
@@ -34,21 +35,106 @@ OpenAPI schema in S5). All request/response bodies are pydantic-validated.
 Every POST endpoint is rate-limited: 20 requests / 10s per client IP (`lumen_sim/api/rate_limit.py`,
 in-memory, single-process — matching the brief's "simple in-memory" scope).
 
+## DER inventory (`GET /cities/{id}/ders`, `lumen_sim/api/der_inventory.py`)
+
+The Tallinn twin's DER fleet, flattened for a console/pitch view — run-invariant: it is built
+fresh from a scenario id's static fleet (`api.registry.build_context` → `scenarios.assets.DerFleet`),
+not from any particular run's live state, so the same `scenario_id` always returns the same
+inventory whether or not a run for it exists.
+
+The fleet depends on the scenario: `scenarios.assets.build_der_fleet(city, coldest_temp_c)` sizes
+hospital/resilience-centre gensets and T0-D backup batteries off `coldest_temp_c` (that scenario's
+coldest weather-series hour), so a different `scenario_id` can return different genset/battery kW.
+The private/city EV fleet does not vary by scenario (`build_private_ev_clusters` /
+`build_city_fleet_clusters` take only the city). `?scenario_id=` defaults to `tallinn_coldsnap` —
+the cold-snap preset, the same fleet the Tallinn twin's runs use by default.
+
+Response shape:
+
+```json
+{
+  "city_id": "tallinn",
+  "scenario_id": "tallinn_coldsnap",
+  "ders": [
+    {
+      "asset_id": "ev-bus-depot", "cell_id": "...", "kind": "ev_cluster", "fleet_type": "bus",
+      "n_vehicles": 60, "capacity_kwh": 21000.0, "v2g_share": 1.0, "v2g_pool_kwh": 21000.0,
+      "charger_kw": 150.0, "power_kw": 9000.0, "fuel_hours": null, "site_id": null
+    },
+    {
+      "asset_id": "backup-synthetic-siren-0", "cell_id": "...", "kind": "battery",
+      "fleet_type": null, "n_vehicles": null, "capacity_kwh": 12.0, "v2g_share": null,
+      "v2g_pool_kwh": null, "charger_kw": null, "power_kw": 2.0, "fuel_hours": null,
+      "site_id": "synthetic-siren-0"
+    },
+    {
+      "asset_id": "genset-...", "cell_id": "...", "kind": "genset", "fleet_type": null,
+      "n_vehicles": null, "capacity_kwh": null, "v2g_share": null, "v2g_pool_kwh": null,
+      "charger_kw": null, "power_kw": 480.0, "fuel_hours": 48.0, "site_id": "..."
+    }
+  ],
+  "summary": {
+    "by_fleet_type": [
+      {"fleet_type": "bus", "n_vehicles": 60, "capacity_kwh": 21000.0, "power_kw": 9000.0},
+      {"fleet_type": "private", "n_vehicles": "...", "capacity_kwh": "...", "power_kw": "..."},
+      {"fleet_type": "taxi", "n_vehicles": 300, "capacity_kwh": "...", "power_kw": "..."},
+      {"fleet_type": "van", "n_vehicles": 40, "capacity_kwh": "...", "power_kw": "..."}
+    ],
+    "battery_capacity_kwh": "...", "battery_power_kw": "...",
+    "genset_power_kw": "...", "genset_count": "...",
+    "pv_capacity_kwp": 0.0
+  }
+}
+```
+
+`power_kw` is each asset's rated discharge/output (`p_discharge_kw_total` for an EV cluster,
+`p_discharge_kw` for a battery, `kw` for a genset); `charger_kw` is only populated for `ev_cluster`
+rows (per-vehicle charger rating, `p_charge_kw_total / n_vehicles`). `site_id` is the host site id
+for gensets and T0-D backup batteries (`DerFleet.host_site_ids`, `synth_fleet`'s `genset-<site id>`
+/ `backup-<site id>` naming convention) and always `null` for EV clusters — private clusters are
+V2H-hosted by their cell's residential load, city-fleet clusters by a depot, neither a discrete
+`Site`.
+
+**No PV DER kind exists in the engine today.** `data.synth_fleet.build_pv_and_batteries` is a
+documented S8 placeholder that always returns `()`, and `scenarios.assets.DerFleet` has no `pv`
+field. `ders` therefore never has a `kind == "pv"` row and `summary.pv_capacity_kwp` is always
+`0.0` — exposed as a stable `0.0` today rather than omitted, so a console built against this shape
+doesn't need a second migration once PV synthesis lands.
+
 ## Run registry limits (`lumen_sim/api/runs.py`)
 
-Three demo-scope limits keep a single process from being overwhelmed:
+Four demo-scope limits keep a single process from being overwhelmed:
 
-1. **Concurrency cap.** At most `MAX_CONCURRENT_RUNS = 2` runs actually execute (build a `Stepper`,
-   possibly solve a MILP) at once, enforced with a `threading.Semaphore(2)`. `POST /runs` still
-   returns immediately regardless — only the run's own background thread waits on the semaphore
-   before doing real work. A run created while both slots are taken starts life as
-   `status: "pending"` and flips to `"running"` once it acquires a slot.
+1. **Concurrency cap.** At most `MAX_CONCURRENT_RUNS` runs actually execute (build a `Stepper`,
+   possibly solve a MILP) at once, enforced with a `threading.Semaphore(MAX_CONCURRENT_RUNS)`.
+   Default `2`, configurable via the `LUMEN_MAX_CONCURRENT_RUNS` env var (read once at import
+   time). `POST /runs` still returns immediately regardless — only the run's own background thread
+   waits on the semaphore before doing real work. A run created while every slot is taken starts
+   life as `status: "pending"` and flips to `"running"` once it acquires a slot.
 2. **In-memory run cap.** At most `MAX_RUNS = 20` runs are kept in memory. Creating a 21st evicts
    the least-recently-created run that is already `"completed"` or `"failed"` — a `"pending"` or
    `"running"` run is never evicted. If every run currently in the registry is still live, the
    registry is allowed to briefly exceed `MAX_RUNS` rather than drop in-flight work.
 3. **Explicit deletion.** `DELETE /runs/{id}` removes a run from memory on request (204 on success,
-   404 for an unknown id), regardless of its status.
+   404 for an unknown id), regardless of its status, and immediately releases its concurrency slot
+   (see "Concurrency-slot release" below) rather than waiting for its background thread to notice.
+4. **TTL reaper.** `RunManager.reap_stale()` — invoked opportunistically on every `POST /runs`, not
+   off a background timer thread (this module still has no scheduler/persistence, by design) —
+   drops any `"completed"`/`"failed"` run whose `last_accessed_at` (bumped on every `GET` that
+   touches the run, e.g. `/runs/{id}`, `/runs/{id}/ticks/{t}`) is older than `RUN_TTL_MIN` minutes.
+   Default `30`, configurable via the `LUMEN_RUN_TTL_MIN` env var. A `"pending"` run stale by the
+   same clock is cancelled rather than left queued forever (see below); `"running"` runs are never
+   touched — there is no safe way to interrupt a `Stepper` mid-solve from another thread.
+
+### Concurrency-slot release
+
+A `"pending"` run's background thread blocks on `semaphore.acquire(timeout=0.5s)` in a loop rather
+than a plain blocking `acquire()`, so it can notice cancellation (`Run.cancel_event`, set by
+`delete()` or `reap_stale()`) between polls instead of waiting on a slot forever. Releasing a
+run's slot (`RunManager._release_slot`) is idempotent — guarded by `Run.slot_acquired` /
+`slot_released` under the manager's lock — so it is safe for both the run's own `_execute` (in its
+`finally` block, the normal path) and an external `delete()`/`reap_stale()` call (tearing a
+`"running"` or still-queued `"pending"` run down early) to call it without a double-release.
 
 ## OpenAPI operation IDs
 
@@ -104,9 +190,39 @@ Extends the S3 shape (`engine/records.py`) with:
 - `activated_shelter_ids` — the shelter site ids `Stepper`'s risk-driven policy switched on for
   this tick (see "Dynamic shelter activation" below); `[]` when risk state is `normal` or a
   scenario has no shelters.
+- `grid_import_kw` — sum of every dispatched cell's `grid_kw` this tick (`engine.dispatch.
+  CellDispatchResult.grid_kw`, computed from the same `results` dict the `cells` rows come from).
+  `0.0` whenever the grid is down for every cell the Stepper dispatched this tick (a de-energised
+  cell's `grid_kw` is always `0.0` by `allocate_cell`'s construction).
+- `pv_kw` — total PV output this tick. **Always `0.0` today**: no PV asset kind is wired into the
+  engine anywhere (`data.synth_fleet.build_pv_and_batteries` is a documented S8 placeholder that
+  always returns `()`, `domain.PV` is never added to a `DerFleet`, and `Stepper` has no PV field to
+  derive production from). The field is present now, always `0.0`, so the wire shape doesn't need
+  a second migration once PV synthesis lands.
 
 Also present per addendum: `islands` (dark vs transit cells), `planned_vs_applied` (MILP plan vs
 Stepper-applied intent, per asset).
+
+### `IslandRecord` additions (per island, coordinated-dispatch ticks only)
+
+Each entry in `islands` (empty on a site-local tick — see `TickDispatch.islands`'s docstring) now
+also carries:
+
+- `anchor_cell_id` / `anchor_asset_id` / `grid_forming_kw` — whatever actually forms the island
+  this tick (`tick_dispatch.island_has_grid_former`'s same two cases, mirrored in
+  `engine/records.py`'s `_island_rows`):
+  - A live transit cell ties the island back to the grid: `anchor_cell_id` is that transit cell
+    (lexicographically smallest, for determinism), `anchor_asset_id` is `null` (no single DER asset
+    forms a transit-backed island) and `grid_forming_kw` is `0.0`.
+  - Otherwise the island's highest-offered genset/storage source (`engine.der_sources.DerSource`,
+    `offered_kw > 0`) inside its dark cells forms it: `anchor_cell_id`/`anchor_asset_id` are that
+    asset's cell/id, `grid_forming_kw` its offered kW this tick.
+  - An unformed island (no transit tie, no committed grid-forming source) still gets a location:
+    `anchor_cell_id` falls back to its lexicographically smallest dark cell, `anchor_asset_id`
+    stays `null`, `grid_forming_kw` is `0.0`.
+- `served_essential_kw` / `essential_demand_kw` — essential kW served/demanded summed across the
+  island's dark cells only (a transit cell's own demand is grid-served separately and is not part
+  of the island's dispatch — see `tick_dispatch._coordinated`).
 
 ## Cyber-degraded mode (`cyber_scada` preset)
 
