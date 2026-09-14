@@ -115,6 +115,65 @@ def compute_dispatch_islands(
     return tuple(sorted(islands, key=lambda island: sorted(island.dark)))
 
 
+@dataclass(frozen=True)
+class DistrictIsland:
+    """One district's share of a `DispatchIsland`, from `report_islands_by_district`.
+
+    `transit` is this district's *own* transit cells -- what `IslandRecord.transit_cell_ids` reports,
+    kept district-local so the console never shows a foreign district's cell in this slice's row.
+    `reach_transit` is the *parent* `DispatchIsland`'s full transit set, across every district it
+    touches -- carried through only so anchor selection (docs/ENGINE.md's anchor rule, S6 fix #12)
+    can tell that a slice with no local transit tie is still electrically grid-formed when the
+    parent island reaches the live grid through a *neighbouring* district's transit cell, rather than
+    reporting it as a local genset/battery or "unformed"."""
+
+    dark: frozenset[str]
+    transit: frozenset[str]
+    reach_transit: frozenset[str]
+
+
+def report_islands_by_district(
+    islands: tuple[DispatchIsland, ...], cell_district_id: Mapping[str, str],
+) -> tuple[DistrictIsland, ...]:
+    """Reporting-only split of each dispatch island into one sub-island per district it touches
+    (docs/ENGINE.md's island-reporting rule).
+
+    `compute_dispatch_islands`'s raw feeder-graph component is correct for `allocate_island` -- the
+    exact min-cost flow must see the whole component to share capacity-limited ties across arbitrary
+    distance (the S2 hospital-survival fix, see that function's docstring). But once enough of the
+    city is dark at once, that component can legitimately span most of it: the Tallinn twin's 432
+    feeder edges already form only two components (116 + 3 cells) before any hazard is even applied,
+    because 110 of them cross district boundaries. Reporting that as "one island" is not what the
+    console/pitch means by the word -- each district runs its own MV ring (docs/MODEL.md powerflow)
+    and typically its own grid-forming genset/battery, so this regroups by district for `IslandRecord`
+    rows only: the served/shed kW per cell is unchanged, only how islands are labelled and counted.
+    A single-district island (the common case once the hazard is localised) passes through untouched.
+
+    A cell missing from `cell_district_id` groups as its own singleton "district" keyed by its own
+    id, rather than raising `KeyError` -- reported standalone instead of crashing the whole tick
+    (S6 fix #11: this lookup and the transit-side one below must fail the same tolerant way).
+    """
+    rows = []
+    for island in islands:
+        dark_by_district: dict[str, set[str]] = {}
+        for cell_id in island.dark:
+            district_id = cell_district_id.get(cell_id, cell_id)
+            dark_by_district.setdefault(district_id, set()).add(cell_id)
+        if len(dark_by_district) <= 1:
+            rows.append(DistrictIsland(
+                dark=island.dark, transit=island.transit, reach_transit=island.transit,
+            ))
+            continue
+        for district_id, dark_cells in dark_by_district.items():
+            transit_here = frozenset(
+                t for t in island.transit if cell_district_id.get(t, t) == district_id
+            )
+            rows.append(DistrictIsland(
+                dark=frozenset(dark_cells), transit=transit_here, reach_transit=island.transit,
+            ))
+    return tuple(sorted(rows, key=lambda island: sorted(island.dark)))
+
+
 def island_edges(
     island_cells: list[str],
     edges: tuple[FeederEdge, ...],

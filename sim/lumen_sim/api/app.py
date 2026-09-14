@@ -7,17 +7,31 @@ env-configurable so the deployed web console's Vercel origin doesn't have to be 
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from lumen_sim.api import routes_compare, routes_misc, routes_runs, ws
+from lumen_sim.api import routes_agent, routes_compare, routes_misc, routes_runs, ws
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Starts/stops the veto-window auto-apply background thread (S6 addendum) -- `.stop()` joins
+    # it with a bounded timeout, so `uvicorn --reload`'s restart cycle (kill this worker process,
+    # start a new one on every file change) can never hang waiting on it indefinitely.
+    routes_agent.veto_scheduler.start()
+    yield
+    routes_agent.veto_scheduler.stop()
+
 
 app = FastAPI(
     title="Lumen API",
     description="Blackout-survivability simulator: run lifecycle, KPIs, risk state, "
     "case library and live grid/weather feeds.",
     version="0.1.0",
+    lifespan=_lifespan,
 )
 
 _DEFAULT_ORIGINS = ["http://localhost:3000"]
@@ -35,6 +49,7 @@ app.add_middleware(
 app.include_router(routes_runs.router)
 app.include_router(routes_compare.router)
 app.include_router(routes_misc.router)
+app.include_router(routes_agent.router)
 app.include_router(ws.router)
 
 

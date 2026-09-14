@@ -3,6 +3,13 @@ name = "lumen-sim"
 version = "0.1.0"
 description = "Lumen blackout-survivability simulator: domain model, data pipeline, engine, optimiser"
 requires-python = ">=3.12"
+# The rest of the stack (fastapi, pydantic, networkx, pandapower, highspy, ...) is installed
+# directly into the `lumen` conda env and was never declared here before S6 -- this file had no
+# `dependencies` key at all. `openai` (S6, the Lumen Agent's real-provider adapter) is added here
+# per the S6 brief rather than left undeclared like the rest, since it's optional at import time
+# (`agent/llm.py`'s `OpenAIProvider` guards the import) and worth surfacing as a real requirement
+# for anyone who does want the real provider, not just the mock one pytest uses.
+dependencies = ["openai>=3.13.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

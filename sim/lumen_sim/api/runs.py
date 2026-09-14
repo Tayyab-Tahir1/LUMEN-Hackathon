@@ -9,6 +9,7 @@ import logging
 import os
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -179,6 +180,25 @@ class RunManager:
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
         self._semaphore = threading.Semaphore(MAX_CONCURRENT_RUNS)
+        self._tick_hooks: list[Callable[[Run], None]] = []
+
+    def add_tick_hook(self, hook: Callable[[Run], None]) -> None:
+        """Registers a callback invoked after every tick any run in this manager completes (S6
+        addendum: this is how the agent watcher gets wired into the run loop instead of only being
+        reachable by a caller polling it by hand). Generic and agent-agnostic on purpose -- this
+        module stays framework/agent-free (see the module docstring); `api/routes_agent.py` is what
+        actually registers the agent watcher here, once both modules are already loaded, rather
+        than this module importing `agent.*` and creating a cycle (`agent.runtime` imports
+        `RunManager`)."""
+        self._tick_hooks.append(hook)
+
+    def _on_tick(self, run: Run, record: TickRecord) -> None:
+        run.ticks.append(record)
+        for hook in self._tick_hooks:
+            try:
+                hook(run)
+            except Exception:  # noqa: BLE001 -- a hook's own failure must never break a run's ticks
+                logger.exception("tick hook failed for run %s", run.id)
 
     def create(self, scenario_id: str, controller_name: str, max_ticks: int | None = None) -> Run:
         ctx = build_context(scenario_id)  # raises KeyError for an unknown scenario id
@@ -246,7 +266,9 @@ class RunManager:
             controller = build_controller(run.controller_name, run.ctx)
             controller = wrap_for_risk(controller, run.ctx, run.n_ticks)
             stepper = build_stepper(run.ctx, run.n_ticks)
-            result = stepper.run(controller, run.n_ticks, on_tick=run.ticks.append)
+            result = stepper.run(
+                controller, run.n_ticks, on_tick=lambda record: self._on_tick(run, record),
+            )
             run.result = result
             run.kpis = compute_kpis(
                 city=run.ctx.city, result=result, ticks=run.ticks,

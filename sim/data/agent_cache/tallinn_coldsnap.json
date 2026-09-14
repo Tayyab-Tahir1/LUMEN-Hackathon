@@ -1,0 +1,142 @@
+{
+  "0ffa25af4bbabb77": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": null,
+      "tool_calls": [
+        {
+          "arguments": {
+            "channel": "pwa_push",
+            "run_id": "4afdd5e4-5d43-4021-bd14-feb781c847a9",
+            "segment": "general_public",
+            "texts": [
+              {
+                "language": "et",
+                "text": "Elektriv\u00f5rgu koormus suureneb. J\u00e4rgige palun ametlikke juhiseid ja hoidke end kursis usaldusv\u00e4\u00e4rsete kanalite kaudu."
+              },
+              {
+                "language": "ru",
+                "text": "\u041d\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043d\u0430 \u044d\u043b\u0435\u043a\u0442\u0440\u043e\u0441\u0435\u0442\u044c \u0440\u0430\u0441\u0442\u0451\u0442. \u041f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430, \u0441\u043b\u0435\u0434\u0443\u0439\u0442\u0435 \u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u044b\u043c \u0443\u043a\u0430\u0437\u0430\u043d\u0438\u044f\u043c \u0438 \u0441\u043b\u0435\u0434\u0438\u0442\u0435 \u0437\u0430 \u0438\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u0435\u0439 \u0438\u0437 \u043d\u0430\u0434\u0451\u0436\u043d\u044b\u0445 \u0438\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u043e\u0432."
+              },
+              {
+                "language": "uk",
+                "text": "\u041d\u0430\u0432\u0430\u043d\u0442\u0430\u0436\u0435\u043d\u043d\u044f \u043d\u0430 \u0435\u043b\u0435\u043a\u0442\u0440\u043e\u043c\u0435\u0440\u0435\u0436\u0443 \u0437\u0440\u043e\u0441\u0442\u0430\u0454. \u0411\u0443\u0434\u044c \u043b\u0430\u0441\u043a\u0430, \u0434\u043e\u0442\u0440\u0438\u043c\u0443\u0439\u0442\u0435\u0441\u044f \u043e\u0444\u0456\u0446\u0456\u0439\u043d\u0438\u0445 \u0432\u043a\u0430\u0437\u0456\u0432\u043e\u043a \u0456 \u0441\u0442\u0435\u0436\u0442\u0435 \u0437\u0430 \u0456\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0456\u0454\u044e \u0437 \u043d\u0430\u0434\u0456\u0439\u043d\u0438\u0445 \u0434\u0436\u0435\u0440\u0435\u043b."
+              },
+              {
+                "language": "es",
+                "text": "La tensi\u00f3n en la red el\u00e9ctrica est\u00e1 aumentando. Siga las indicaciones oficiales y mant\u00e9ngase informado a trav\u00e9s de fuentes fiables."
+              },
+              {
+                "language": "en",
+                "text": "Grid stress is rising. Please follow official guidance and stay informed through trusted sources."
+              }
+            ]
+          },
+          "id": "call_RU8xvrVkbyBI6aneUVodl8Oo",
+          "name": "draft_alert"
+        }
+      ]
+    }
+  },
+  "3024f11c17cbda41": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": null,
+      "tool_calls": [
+        {
+          "arguments": {
+            "cell_id": "haabersti-c0",
+            "question": "Where is the nearest shelter?",
+            "run_id": "4afdd5e4-5d43-4021-bd14-feb781c847a9"
+          },
+          "id": "call_iIIUfUeD3lNqU3MJqnc0NSTA",
+          "name": "answer_citizen"
+        }
+      ]
+    }
+  },
+  "b3904145ee8c4f4c": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": "At tick 16, the warning was triggered by:\n\n- Forecast cold snap: **\u221215.0 \u00b0C**, 2-hour lead, severity 2.\n- Operating reserve margin: **10.33%**, 2-hour lead, severity 1.\n\nI raised the state from **warning to readiness**, citing the combined risk of increased demand and limited reserve headroom.\n\nA MILP dispatch proposal was generated and is **pending approval**. It currently shows:\n\n- **0 active islands**\n- **0 kW essential load shed**\n- **120,971.48 kW essential load served**\n- No setpoint changes proposed.",
+      "tool_calls": []
+    }
+  },
+  "b9661b7e7d458373": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": "No activated shelter is currently listed for Haabersti-c0, so Lumen cannot identify a nearest shelter at this time.",
+      "tool_calls": []
+    }
+  },
+  "bbcaa4e2ec93fa03": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": "Yes. Your cell, **haabersti-c0**, is currently energised, so power is on.",
+      "tool_calls": []
+    }
+  },
+  "bd767016555c610f": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": null,
+      "tool_calls": [
+        {
+          "arguments": {
+            "cell_id": "haabersti-c0",
+            "question": "Is my power on right now?",
+            "run_id": "4afdd5e4-5d43-4021-bd14-feb781c847a9"
+          },
+          "id": "call_4PyQcS8zrdtqKqqcGqQi9Lyt",
+          "name": "answer_citizen"
+        }
+      ]
+    }
+  },
+  "d35acb69be0e3de7": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": null,
+      "tool_calls": [
+        {
+          "arguments": {
+            "rationale": "At tick 16, the fused feeds show a forecast cold snap of -15.0 \u00b0C with a 2-hour lead and severity 2, alongside an operating reserve margin of 10.33% with the same lead. The combination indicates elevated near-term demand and reduced operating headroom; readiness is recommended to prepare dispatch and contingency actions before reserve erosion worsens.",
+            "run_id": "4afdd5e4-5d43-4021-bd14-feb781c847a9",
+            "to_state": "readiness"
+          },
+          "id": "call_DgIe18EZlZNNcF58gkbw3c4T",
+          "name": "raise_state"
+        },
+        {
+          "arguments": {
+            "run_id": "4afdd5e4-5d43-4021-bd14-feb781c847a9"
+          },
+          "id": "call_7DztOXigop6JoizSHtVRmH1A",
+          "name": "propose_dispatch"
+        }
+      ]
+    }
+  },
+  "de51eef02587efc1": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": null,
+      "tool_calls": [
+        {
+          "arguments": {
+            "run_id": "4afdd5e4-5d43-4021-bd14-feb781c847a9"
+          },
+          "id": "call_N8Mws5loSIqi6vCmv4WhzLHO",
+          "name": "watch_feeds"
+        }
+      ]
+    }
+  },
+  "f880686a9868ebee": {
+    "model": "gpt-5.6-luna",
+    "turn": {
+      "content": null,
+      "tool_calls": []
+    }
+  }
+}

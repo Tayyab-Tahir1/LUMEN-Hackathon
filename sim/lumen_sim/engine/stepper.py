@@ -225,6 +225,7 @@ class Stepper:
         host_by_asset = self.host_by_asset()
         host_keys = frozenset(host_by_asset.values())
         fleet_type_by_cluster = {c.id: c.fleet_type for c in self.ev_clusters}
+        cell_district_id = {c.id: c.district_id for c in self.city.cells}
         capacity_kwh = {c.id: v2g_pool_capacity_kwh(c) for c in self.ev_clusters}
         capacity_kwh.update({b.id: b.capacity_kwh for b in self.batteries})
 
@@ -308,7 +309,8 @@ class Stepper:
                 on_tick(build_tick_record(
                     tick=tick, timestamp=tick_time, temperature_c=temp_c,
                     energised_cells=hazard_energised, damaged_edges=self.damaged_edges,
-                    islands=dispatch.islands, results=dispatch.results, actions=actions,
+                    islands=dispatch.islands, cell_district_id=cell_district_id,
+                    results=dispatch.results, actions=actions,
                     ev_clusters=self.ev_clusters, batteries=self.batteries, gensets=self.gensets,
                     genset_on={g.id: g.on for g in dispatch_gensets}, setpoints_kw=setpoints,
                     energy_kwh_by_storage_id=energy_kwh, fuel_kwh_by_genset_id=fuel_kwh,
