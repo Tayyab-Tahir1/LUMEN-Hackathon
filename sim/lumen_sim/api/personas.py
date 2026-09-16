@@ -120,6 +120,8 @@ def build_persona(persona_id: str) -> dict:
 
     return {
         "persona": persona.id,
+        "cell_id": cell.id,
+        "district_id": cell.district_id,
         "outage_group": cell.group_id,
         "share_ring": _share_ring(city, cell.group_id, cell.id),
         "consumption_kwh_by_hour": consumption_kwh_by_hour,

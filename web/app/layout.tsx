@@ -26,7 +26,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} h-full antialiased`}>
+    // `min-h-full`, not `h-full` (S7 fix round item 10): `height: 100%` on <html> hard-caps it at
+    // the viewport, so any page taller than one viewport (any onboarding step with a few fields)
+    // overflowed past <body>'s own box -- and CSS propagates <body>'s background to the canvas,
+    // so the console's dark bg-console-bg bled in below the citizen light theme's own content box.
+    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} min-h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-console-bg text-console-ink">
         <Providers>{children}</Providers>
       </body>

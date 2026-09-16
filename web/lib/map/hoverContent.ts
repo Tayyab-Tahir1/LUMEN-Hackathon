@@ -41,6 +41,25 @@ function cellHoverContent(cellId: string, ctx: HoverContext): HoverCardContent |
   return { title: cellId, tier: tierRows[0]?.tier, rows };
 }
 
+interface WelfareHoverDatum {
+  cellId: string;
+  needHelp: number;
+  ok: number;
+  outage: number;
+  volunteerEv: number;
+  total: number;
+}
+
+function welfareHoverContent(d: WelfareHoverDatum): HoverCardContent {
+  const rows = [
+    `Need help ${d.needHelp}`,
+    `Outage ${d.outage}`,
+    `OK ${d.ok}`,
+    `Volunteer EV ${d.volunteerEv}`,
+  ];
+  return { title: `Welfare · cell ${d.cellId}`, rows };
+}
+
 function siteHoverContent(site: Site): HoverCardContent {
   const rows = [`${site.kind.replace(/_/g, " ")}`];
   if (site.backup_genset_kw) rows.push(`Backup genset ${formatKw(site.backup_genset_kw)}`);
@@ -61,6 +80,10 @@ export function hoverContentFor(layerId: string | undefined, object: unknown, ct
 
   if (layerId === "sites-shelters") {
     return siteHoverContent(object as Site);
+  }
+
+  if (layerId === "welfare") {
+    return welfareHoverContent(object as WelfareHoverDatum);
   }
 
   if (layerId === "sites-icons" || layerId === "sites-small-tier" || layerId === "sites-hit-target" || layerId === "fixed-markers") {

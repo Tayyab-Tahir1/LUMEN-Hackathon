@@ -67,4 +67,14 @@ describe("hoverContentFor", () => {
     const content = hoverContentFor("fixed-markers", { id: "grid-Kesklinn", lon: 24.76, lat: 59.43 }, ctx());
     expect(content?.title).toContain("Kesklinn");
   });
+
+  it("builds a welfare hover card with per-kind counts (fix round 2 item 2)", () => {
+    const content = hoverContentFor(
+      "welfare",
+      { cellId: "c1", needHelp: 2, ok: 1, outage: 0, volunteerEv: 1, total: 4 },
+      ctx(),
+    );
+    expect(content?.title).toContain("c1");
+    expect(content?.rows).toEqual(["Need help 2", "Outage 0", "OK 1", "Volunteer EV 1"]);
+  });
 });

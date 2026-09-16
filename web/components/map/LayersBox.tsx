@@ -11,6 +11,7 @@ const LABELS: Record<keyof MapLayerToggles, string> = {
   chargers: "Chargers",
   weather: "Weather",
   feeders: "Feeders",
+  welfare: "Welfare",
 };
 
 interface LayersBoxProps {

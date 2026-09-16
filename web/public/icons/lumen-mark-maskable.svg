@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" aria-label="Lumen">
+  <!-- PWA icon per docs/design/README.md: white "Cell" mark on teal #0f6e8c, maskable safe zone
+       (mark kept inside the inner ~80% circle so Android's maskable crop never clips it). -->
+  <rect width="512" height="512" fill="#0f6e8c" />
+  <g transform="translate(256 256) scale(9.2) translate(-12 -12)">
+    <path d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5L12 2.5Z" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round" />
+    <circle cx="12" cy="12" r="3.6" fill="#ffffff" />
+  </g>
+</svg>

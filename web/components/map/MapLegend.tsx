@@ -78,7 +78,7 @@ function LegendGlyph({ kind, shape, bg, ink }: GlyphSwatch) {
   );
 }
 
-export function MapLegend({ mode, expanded }: { mode: MapMode; expanded: boolean }) {
+export function MapLegend({ mode, expanded, showWelfare }: { mode: MapMode; expanded: boolean; showWelfare?: boolean }) {
   const swatches = mode === "emergency" ? EMERGENCY_SWATCHES : NORMAL_SWATCHES;
   return (
     <div className="absolute bottom-3 left-3 z-10 max-w-[300px] rounded-[var(--radius-md)] border border-console-line bg-console-panel/95 p-2.5 text-[10.5px] text-console-ink-2">
@@ -119,6 +119,23 @@ export function MapLegend({ mode, expanded }: { mode: MapMode; expanded: boolean
           <span className="h-2 w-2 rounded-full" style={{ background: TIER_COLOR.T1 }} />
           <span>T1 shelter (school, hall)</span>
         </li>
+        {showWelfare && (
+          <li className="flex flex-col gap-1.5 border-t border-console-line pt-1.5">
+            <span className="text-[10px] uppercase tracking-wide text-console-ink-3">Welfare</span>
+            <span className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full border-[1.5px]" style={{ borderColor: "#e0474a", background: "transparent" }} />
+              <span>Need help (ring)</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#c98a06" }} />
+              <span>Outage reported</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#2fa84f" }} />
+              <span>OK / volunteer EV</span>
+            </span>
+          </li>
+        )}
       </ul>
     </div>
   );

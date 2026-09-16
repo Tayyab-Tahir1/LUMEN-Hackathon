@@ -329,7 +329,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Alerts
+         * @description Every alert `POST /alerts` (`routes_misc.create_alert`) has logged so far, newest first,
+         *     optionally filtered to an exact `segment` match and/or `created_at >= since`.
+         */
+        get: operations["list_alerts"];
         put?: never;
         /**
          * Create Alert
@@ -353,6 +358,31 @@ export interface paths {
         };
         /** Get Consumer Persona */
         get: operations["get_consumer_persona"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forecasts/{city_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Forecasts
+         * @description S7 (docs/ML.md): demand p10/p50/p90, PV kW-per-kWp, and EV plug-in availability per fleet
+         *     type -- data source for the console capacity-runway chart and the PWA PV card. Falls back to a
+         *     documented synthetic climatology when `sim/models/` is empty; the response shape is identical
+         *     either way (`demand_source` says which). `horizon_h` is bounded to 1-168 h (a week) -- S7 fix
+         *     round 1 item 5: unbounded `horizon_h` let `?horizon_h=0` 500 and `?horizon_h=100000` return a
+         *     21 MB body.
+         */
+        get: operations["get_forecasts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -445,6 +475,135 @@ export interface paths {
         put?: never;
         /** Ask Agent Citizen */
         post: operations["ask_agent_citizen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/citizen/checkins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Checkin */
+        post: operations["create_checkin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/welfare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Welfare
+         * @description Aggregates every stored check-in (`POST /citizen/checkins`) into per-cell counts plus the
+         *     `need_help`/`volunteer_evs` worklists, newest first.
+         *
+         *     Checkins are a single in-memory demo store, not partitioned per run; `run_id` is validated to
+         *     exist (reusing the same live `RunManager` `POST /runs` and `GET /runs/{id}` share) purely so
+         *     this endpoint's shape matches every other `/runs/{id}/...` route -- but two concurrent runs
+         *     would share one welfare picture. Acceptable for a single-demo-run hackathon session; a real
+         *     deployment would key check-ins by run/city rather than pooling them globally.
+         */
+        get: operations["get_run_welfare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/depots/{city_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get City Depots
+         * @description `GET /cities/{id}/ders` (see `der_inventory.build_der_inventory`), filtered to the bus/van
+         *     fleet -- the depot-operator view of the same run-invariant twin inventory, cluster-level like
+         *     every other DER row (`domain/ders.py`: "the MILP dispatches clusters, not individual
+         *     vehicles").
+         */
+        get: operations["get_city_depots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/citizen/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Citizen Profile */
+        post: operations["create_citizen_profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/citizen/profiles/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Citizen Profile */
+        get: operations["get_citizen_profile"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Citizen Profile
+         * @description Backs the Settings screen's "delete my data" (S7 fix round item 11): removes the profile
+         *     from this demo-scoped store. Idempotent -- deleting an already-gone profile is still a 204,
+         *     since the caller's goal ("this data should not exist") is already satisfied.
+         */
+        delete: operations["delete_citizen_profile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/citizen/_reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Citizen Store Endpoint
+         * @description Test-only (S7 fix round item 21): lets e2e specs reset the shared demo store between runs
+         *     without restarting the API process. 404s unless `LUMEN_TEST=1` so this never ships reachable
+         *     in a normal run.
+         */
+        post: operations["reset_citizen_store_endpoint"];
         delete?: never;
         options?: never;
         head?: never;
@@ -578,6 +737,17 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * ArtifactProvenance
+         * @description One `sim/models/*.pkl`'s on-stage provenance (S7 fix round 1 item 13) -- lets the console
+         *     show "live model" vs "fallback" with a hash a reviewer can match against `docs/ML.md`.
+         */
+        ArtifactProvenance: {
+            /** Present */
+            present: boolean;
+            /** Sha256 Short */
+            sha256_short?: string | null;
         };
         /** AuditEntry */
         AuditEntry: {
@@ -738,12 +908,165 @@ export interface components {
             /** Setpoint Kw */
             setpoint_kw: number;
         };
+        /**
+         * CheckinRequest
+         * @description One citizen welfare check-in from the PWA (docs/briefs/S7-lumen-web.md): a lightweight
+         *     "I'm ok" / "I need help" / "there's an outage here" / "I can volunteer my EV" signal, tied to
+         *     the cell the citizen is reporting from.
+         */
+        CheckinRequest: {
+            /** Persona */
+            persona?: string | null;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Cell Id */
+            cell_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ok" | "need_help" | "outage" | "volunteer_ev";
+            /** Note */
+            note?: string | null;
+            /** Hub Id */
+            hub_id?: string | null;
+            /** Car Kwh */
+            car_kwh?: number | null;
+        };
+        /** CheckinResponse */
+        CheckinResponse: {
+            /** Persona */
+            persona?: string | null;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Cell Id */
+            cell_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ok" | "need_help" | "outage" | "volunteer_ev";
+            /** Note */
+            note?: string | null;
+            /** Hub Id */
+            hub_id?: string | null;
+            /** Car Kwh */
+            car_kwh?: number | null;
+            /** Checkin Id */
+            checkin_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** CitizenAnswerResponse */
         CitizenAnswerResponse: {
             /** Grounded */
             grounded: boolean;
             /** Answer */
             answer: string;
+        };
+        /**
+         * CitizenProfileRequest
+         * @description A citizen's PWA household profile: identity/location, dwelling and vehicle/V2G details used
+         *     to personalise crisis guidance. In-memory/demo-scoped (see `routes_citizen.py`'s module
+         *     docstring) -- not a real customer registry.
+         */
+        CitizenProfileRequest: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Cell Id */
+            cell_id: string;
+            /** District Id */
+            district_id: string;
+            /** Outage Group */
+            outage_group: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "et" | "ru" | "en" | "uk";
+            /** Household Size */
+            household_size: number;
+            /** Medical Dependency */
+            medical_dependency: boolean;
+            /**
+             * Home Type
+             * @enum {string}
+             */
+            home_type: "flat" | "house";
+            /**
+             * Heating
+             * @enum {string}
+             */
+            heating: "district" | "heat_pump" | "electric" | "gas";
+            /** Has Pv */
+            has_pv: boolean;
+            /** Pv Kwp */
+            pv_kwp?: number | null;
+            /** Has Battery */
+            has_battery: boolean;
+            /** Battery Kwh */
+            battery_kwh?: number | null;
+            vehicle?: components["schemas"]["CitizenVehicleProfile"] | null;
+            v2g?: components["schemas"]["CitizenV2GConsent"] | null;
+        };
+        /** CitizenProfileResponse */
+        CitizenProfileResponse: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Cell Id */
+            cell_id: string;
+            /** District Id */
+            district_id: string;
+            /** Outage Group */
+            outage_group: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "et" | "ru" | "en" | "uk";
+            /** Household Size */
+            household_size: number;
+            /** Medical Dependency */
+            medical_dependency: boolean;
+            /**
+             * Home Type
+             * @enum {string}
+             */
+            home_type: "flat" | "house";
+            /**
+             * Heating
+             * @enum {string}
+             */
+            heating: "district" | "heat_pump" | "electric" | "gas";
+            /** Has Pv */
+            has_pv: boolean;
+            /** Pv Kwp */
+            pv_kwp?: number | null;
+            /** Has Battery */
+            has_battery: boolean;
+            /** Battery Kwh */
+            battery_kwh?: number | null;
+            vehicle?: components["schemas"]["CitizenVehicleProfile"] | null;
+            v2g?: components["schemas"]["CitizenV2GConsent"] | null;
+            /** Profile Id */
+            profile_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** CitizenQuestionRequest */
         CitizenQuestionRequest: {
@@ -753,6 +1076,57 @@ export interface components {
             cell_id: string;
             /** Question */
             question: string;
+        };
+        /** CitizenV2GConsent */
+        CitizenV2GConsent: {
+            /**
+             * Participation
+             * @enum {string}
+             */
+            participation: "home_only" | "crisis_only" | "always";
+            /** Reserve Soc Pct */
+            reserve_soc_pct: number;
+            /** Opt In */
+            opt_in: boolean;
+            /**
+             * Notification
+             * @enum {string}
+             */
+            notification: "push" | "in_app";
+            /**
+             * Contact Preference
+             * @default push
+             * @enum {string}
+             */
+            contact_preference: "push" | "sms" | "call";
+        };
+        /** CitizenVehicleProfile */
+        CitizenVehicleProfile: {
+            /** Model Id */
+            model_id: string;
+            /** Make */
+            make: string;
+            /** Model */
+            model: string;
+            /** Year */
+            year: number;
+            /** Battery Kwh */
+            battery_kwh: number;
+            /** Ac Kw */
+            ac_kw: number;
+            /** Dc Kw */
+            dc_kw?: number | null;
+            /** V2G Capable */
+            v2g_capable: boolean;
+            /**
+             * Home Charger
+             * @enum {string}
+             */
+            home_charger: "none" | "ac11" | "ac22" | "bidirectional";
+            /** Usual Departure Time */
+            usual_departure_time: string;
+            /** Min Soc At Departure Pct */
+            min_soc_at_departure_pct: number;
         };
         /**
          * City
@@ -826,6 +1200,10 @@ export interface components {
         ConsumerPersonaResponse: {
             /** Persona */
             persona: string;
+            /** Cell Id */
+            cell_id: string;
+            /** District Id */
+            district_id: string;
             /** Outage Group */
             outage_group: string;
             /** Share Ring */
@@ -870,6 +1248,35 @@ export interface components {
              * @description cap the run short of the scenario's full horizon (demo/smoke use)
              */
             max_ticks?: number | null;
+        };
+        /** DemandBandPoint */
+        DemandBandPoint: {
+            /**
+             * Hour
+             * Format: date-time
+             */
+            hour: string;
+            /** P10 Mw */
+            p10_mw: number;
+            /** P50 Mw */
+            p50_mw: number;
+            /** P90 Mw */
+            p90_mw: number;
+        };
+        /**
+         * DepotInventoryResponse
+         * @description `GET /depots/{city}`: `DerInventoryResponse` pre-filtered to fleet types `bus`/`van` for the
+         *     depot-operator view -- same cluster-level shapes, not individual vehicles (`domain/ders.py`'s
+         *     "the MILP dispatches clusters, not individual vehicles" doctrine).
+         */
+        DepotInventoryResponse: {
+            /** City Id */
+            city_id: string;
+            /** Scenario Id */
+            scenario_id: string;
+            /** Depots */
+            depots: components["schemas"]["DerAssetRow"][];
+            summary: components["schemas"]["DerInventorySummary"];
         };
         /**
          * DerAssetRecord
@@ -1026,6 +1433,13 @@ export interface components {
             /** Nps Price Eur Per Mwh */
             nps_price_eur_per_mwh?: number | null;
         };
+        /** EvAvailabilitySeries */
+        EvAvailabilitySeries: {
+            /** Fleet Type */
+            fleet_type: string;
+            /** Share */
+            share: number[];
+        };
         /**
          * FeederEdge
          * @description A directed feeder link between two cells, with a power-transfer capacity.
@@ -1039,6 +1453,38 @@ export interface components {
             cap_kw: number;
             /** Energised */
             energised: boolean;
+        };
+        /**
+         * ForecastResponse
+         * @description S7 (docs/ML.md): demand p10/p50/p90 band, PV kW-per-kWp, and EV plug-in-availability share
+         *     per fleet type, one point per hour of `horizon_h`. `demand_source` is "model" when
+         *     `sim/models/demand_lgbm.pkl` was loaded, "fallback_climatology" otherwise -- the response shape
+         *     is identical either way (docs/briefs/S7-lumen-ml.md's graceful-fallback requirement).
+         *     `artifacts` reports every S7 model's presence + content hash, regardless of whether this
+         *     particular response used it.
+         */
+        ForecastResponse: {
+            /** City Id */
+            city_id: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Horizon H */
+            horizon_h: number;
+            /** Demand */
+            demand: components["schemas"]["DemandBandPoint"][];
+            /** Demand Source */
+            demand_source: string;
+            /** Pv Kw Per Kwp */
+            pv_kw_per_kwp: number[];
+            /** Ev Availability */
+            ev_availability: components["schemas"]["EvAvailabilitySeries"][];
+            /** Artifacts */
+            artifacts: {
+                [key: string]: components["schemas"]["ArtifactProvenance"];
+            };
         };
         /**
          * GridPointSeries
@@ -1390,6 +1836,35 @@ export interface components {
             fetched_at: string;
             /** Points */
             points: components["schemas"]["GridPointSeries"][];
+        };
+        /** WelfareCellCount */
+        WelfareCellCount: {
+            /** Cell Id */
+            cell_id: string;
+            /** Ok */
+            ok: number;
+            /** Need Help */
+            need_help: number;
+            /** Outage */
+            outage: number;
+            /** Volunteer Ev */
+            volunteer_ev: number;
+        };
+        /**
+         * WelfareResponse
+         * @description `GET /runs/{id}/welfare`'s aggregated view of every checked-in citizen (see
+         *     `routes_citizen.get_run_welfare`'s docstring for the honest "single global demo store, not
+         *     partitioned per run" caveat).
+         */
+        WelfareResponse: {
+            /** Run Id */
+            run_id: string;
+            /** Counts By Cell */
+            counts_by_cell: components["schemas"]["WelfareCellCount"][];
+            /** Need Help */
+            need_help: components["schemas"]["CheckinResponse"][];
+            /** Volunteer Evs */
+            volunteer_evs: components["schemas"]["CheckinResponse"][];
         };
     };
     responses: never;
@@ -1985,6 +2460,38 @@ export interface operations {
             };
         };
     };
+    list_alerts: {
+        parameters: {
+            query?: {
+                segment?: string | null;
+                since?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_alert: {
         parameters: {
             query?: never;
@@ -2036,6 +2543,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsumerPersonaResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_forecasts: {
+        parameters: {
+            query?: {
+                /** @description forecast horizon in hours, 1-168 */
+                horizon_h?: number;
+                start?: string | null;
+            };
+            header?: never;
+            path: {
+                city_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2240,6 +2782,214 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    create_checkin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckinRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckinResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_welfare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WelfareResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_city_depots: {
+        parameters: {
+            query?: {
+                scenario_id?: string;
+            };
+            header?: never;
+            path: {
+                city_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepotInventoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_citizen_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitizenProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitizenProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_citizen_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitizenProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_citizen_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_citizen_store_endpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

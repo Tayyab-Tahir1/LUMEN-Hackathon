@@ -8,6 +8,7 @@ import type { PickingInfo } from "@deck.gl/core";
 import type { Map as MaplibreMapInstance } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCityQuery, useWeatherQuery } from "@/lib/api/queries";
+import { useWelfareQuery } from "@/lib/api/citizenQueries";
 import { initialBasemapStyle, isOfflineMode, TALLINN_CENTER, TALLINN_ZOOM } from "@/lib/map/basemap";
 import { useVerifiedVectorUpgrade } from "@/lib/map/useVerifiedVectorUpgrade";
 import {
@@ -17,6 +18,7 @@ import {
   buildFeederFlowsLayer,
   buildFixedMarkersLayers,
   buildWeatherRasterLayer,
+  buildWelfareLayer,
   buildCellFeatures,
   buildDistrictFeatures,
   DEFAULT_TOGGLES_EMERGENCY,
@@ -84,6 +86,7 @@ export function MapPanel({
 }: MapPanelProps) {
   const { data: city } = useCityQuery(cityId);
   const { data: weather } = useWeatherQuery(cityId);
+  const { data: welfare } = useWelfareQuery(runId);
   const [toggles, setToggles] = useState<MapLayerToggles>(() =>
     mode === "emergency" ? DEFAULT_TOGGLES_EMERGENCY : DEFAULT_TOGGLES_NORMAL,
   );
@@ -152,8 +155,12 @@ export function MapPanel({
     }
     out.push(...buildFixedMarkersLayers(mode, expanded));
     if (toggles.weather && weatherRasterLayer) out.push(weatherRasterLayer);
+    if (toggles.welfare) {
+      const welfareLayers = buildWelfareLayer(cellsById, welfare);
+      if (welfareLayers) out.push(...welfareLayers);
+    }
     return out;
-  }, [city, cellFeatures, districtFeatures, cellsById, toggles, cellState, mode, popMax, selectedCellId, islands, selectCell, selectFeeder, selectSite, tick, expanded, zoom, weatherRasterLayer]);
+  }, [city, cellFeatures, districtFeatures, cellsById, toggles, cellState, mode, popMax, selectedCellId, islands, selectCell, selectFeeder, selectSite, tick, expanded, zoom, weatherRasterLayer, welfare]);
 
   const [hover, setHover] = useState<{ x: number; y: number; content: HoverCardContent } | null>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -236,7 +243,7 @@ export function MapPanel({
           </span>
         )}
         <LayersBox toggles={toggles} onChange={(key, value) => setToggles((t) => ({ ...t, [key]: value }))} />
-        <MapLegend mode={mode} expanded={expanded} />
+        <MapLegend mode={mode} expanded={expanded} showWelfare={toggles.welfare} />
         {inspector}
         <ProposalStack runId={runId} />
         {hover && <MapHoverCard x={hover.x} y={hover.y} content={hover.content} />}

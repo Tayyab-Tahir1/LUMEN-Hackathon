@@ -16,6 +16,7 @@ type District = components["schemas"]["District"];
 type Site = components["schemas"]["Site"];
 type FeederEdge = components["schemas"]["FeederEdge"];
 type IslandRecord = components["schemas"]["IslandRecord"];
+type WelfareResponse = components["schemas"]["WelfareResponse"];
 
 /** Marker sizes (console / expanded, px) per the "Site markers" table in docs/design/README.md. */
 const T0_ICON_SIZE = { console: 12, expanded: 15 };
@@ -41,6 +42,9 @@ export interface MapLayerToggles {
   chargers: boolean;
   weather: boolean;
   feeders: boolean;
+  /** Per-cell resident check-in markers (S7 fix round item 14) -- additive to the bottom Welfare
+   * tab, not a replacement; the tab still has the full worklist with notes. */
+  welfare: boolean;
 }
 
 export const DEFAULT_TOGGLES_EMERGENCY: MapLayerToggles = {
@@ -52,6 +56,7 @@ export const DEFAULT_TOGGLES_EMERGENCY: MapLayerToggles = {
   chargers: false,
   weather: false,
   feeders: false,
+  welfare: true,
 };
 
 export const DEFAULT_TOGGLES_NORMAL: MapLayerToggles = {
@@ -63,6 +68,7 @@ export const DEFAULT_TOGGLES_NORMAL: MapLayerToggles = {
   chargers: false,
   weather: false,
   feeders: false,
+  welfare: false,
 };
 
 export type CellFeature = Feature<Geometry, { id: string }>;
@@ -374,4 +380,90 @@ export function buildFixedMarkersLayers(mode: MapMode, expanded: boolean) {
     backgroundPadding: [3, 1],
   });
   return [markers, labels];
+}
+
+interface WelfareDatum {
+  cellId: string;
+  lon: number;
+  lat: number;
+  needHelp: number;
+  ok: number;
+  outage: number;
+  volunteerEv: number;
+  total: number;
+  radiusPx: number;
+}
+
+export const WELFARE_MARKER_MIN_PX = 8;
+export const WELFARE_MARKER_PER_COUNT_PX = 3;
+export const WELFARE_MARKER_MAX_PX = 26;
+
+const WELFARE_NEED_HELP_COLOR: [number, number, number] = [224, 71, 74];
+const WELFARE_OUTAGE_COLOR: [number, number, number] = [201, 138, 6];
+const WELFARE_OK_COLOR: [number, number, number] = [47, 168, 79];
+
+/** Per-cell resident check-in markers (S7 fix round item 14, resized/labelled per fix round 2 item
+ * 2) at the cell's own centroid: radius scales with that cell's total check-in count (`8 + 3px` per
+ * check-in, capped at 26px, matching the site markers' pixel-based sizing), with the count drawn
+ * as a label. Need-help renders as a ring (transparent fill, red stroke) so it reads as "open,
+ * unresolved" rather than a solid blob; outage-only and ok/volunteer render filled amber/green.
+ * Purely additive to the bottom Welfare tab (`WelfareTab.tsx`), which still has the full worklist
+ * with notes -- this is a glanceable "where" to that tab's "who and why". */
+export function buildWelfareLayer(
+  cellsById: Map<string, Cell>,
+  welfare: WelfareResponse | undefined,
+): [ScatterplotLayer<WelfareDatum>, TextLayer<WelfareDatum>] | null {
+  if (!welfare) return null;
+  const data: WelfareDatum[] = [];
+  for (const row of welfare.counts_by_cell) {
+    const cell = cellsById.get(row.cell_id);
+    if (!cell) continue;
+    const total = row.ok + row.need_help + row.outage + row.volunteer_ev;
+    if (total === 0) continue;
+    data.push({
+      cellId: row.cell_id,
+      lon: cell.centroid_lon,
+      lat: cell.centroid_lat,
+      needHelp: row.need_help,
+      ok: row.ok,
+      outage: row.outage,
+      volunteerEv: row.volunteer_ev,
+      total,
+      radiusPx: Math.min(WELFARE_MARKER_MAX_PX, WELFARE_MARKER_MIN_PX + WELFARE_MARKER_PER_COUNT_PX * total),
+    });
+  }
+  if (data.length === 0) return null;
+
+  const dots = new ScatterplotLayer<WelfareDatum>({
+    id: "welfare",
+    data,
+    pickable: true,
+    getPosition: (d) => [d.lon, d.lat],
+    getRadius: (d) => d.radiusPx,
+    radiusUnits: "pixels",
+    // A ring (alpha-0 fill, coloured stroke) for need-help; a filled dot otherwise -- ScatterplotLayer
+    // has no per-object `filled` toggle, so the ring look comes from a transparent fill instead.
+    getFillColor: (d) => (d.needHelp > 0 ? [...WELFARE_NEED_HELP_COLOR, 0] : d.outage > 0 ? [...WELFARE_OUTAGE_COLOR, 200] : [...WELFARE_OK_COLOR, 190]),
+    stroked: true,
+    getLineColor: (d) => (d.needHelp > 0 ? [...WELFARE_NEED_HELP_COLOR, 235] : [15, 18, 22, 220]),
+    lineWidthUnits: "pixels",
+    getLineWidth: (d) => (d.needHelp > 0 ? 2.5 : 1.5),
+  });
+
+  const counts = new TextLayer<WelfareDatum>({
+    id: "welfare-counts",
+    data,
+    pickable: false,
+    getPosition: (d) => [d.lon, d.lat],
+    getText: (d) => String(d.total),
+    getColor: (d) => (d.needHelp > 0 ? [...WELFARE_NEED_HELP_COLOR, 255] : [15, 18, 22, 255]),
+    getSize: 10,
+    sizeUnits: "pixels",
+    fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontWeight: 600,
+    getTextAnchor: "middle",
+    getAlignmentBaseline: "center",
+  });
+
+  return [dots, counts];
 }

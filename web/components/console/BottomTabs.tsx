@@ -15,6 +15,7 @@ import { SmartChargingTab } from "./bottom/SmartChargingTab";
 import { EleringLiveTab } from "./bottom/EleringLiveTab";
 import { WeatherTab } from "./bottom/WeatherTab";
 import { AgentAuditTab } from "./agent/AgentAuditTab";
+import { WelfareTab } from "./bottom/WelfareTab";
 import { islandsTableFromTick, eventLogFromTicks } from "@/lib/console/islandsAndEvents";
 import { dispatchRowsFromTick, districtPowerflowRows } from "@/lib/console/dispatchTable";
 import { lineLoadingRows } from "@/lib/console/telemetry";
@@ -23,8 +24,11 @@ import { usePowerflowQuery, useCityQuery } from "@/lib/api/queries";
 import type { PlaybackState } from "@/lib/store/playbackReducer";
 import type { TickRecord } from "@/lib/store/ringBuffer";
 
-const EMERGENCY_TABS = ["Event log", "Islands", "Dispatch", "Power flow", "Feeders · pandapower", "Actions", "Agent audit"];
-const NORMAL_TABS = ["Readiness checklist", "Watchlist", "Smart charging", "Elering live", "Weather", "Agent audit"];
+const EMERGENCY_TABS = ["Event log", "Islands", "Dispatch", "Power flow", "Feeders · pandapower", "Actions", "Welfare", "Agent audit"];
+// Welfare in both tab sets (S7 fix round 2, item 1): operators need resident check-ins visible in
+// Watch/Warning too, not only once a run is fully in Emergency -- a `need_help` check-in doesn't
+// wait for the risk state to catch up.
+const NORMAL_TABS = ["Readiness checklist", "Watchlist", "Smart charging", "Elering live", "Weather", "Welfare", "Agent audit"];
 
 interface BottomTabsProps {
   mode: "emergency" | "normal";
@@ -95,6 +99,7 @@ export function BottomTabs({
         {activeTab === "Power flow" && <PowerFlowTab rows={districtRows} violations={powerflow?.violations ?? []} converged={powerflow?.converged} />}
         {activeTab === "Feeders · pandapower" && <FeedersTab rows={feederRows} />}
         {activeTab === "Actions" && <ActionsTab runId={runId} tick={tick?.tick ?? 0} />}
+        {activeTab === "Welfare" && <WelfareTab runId={runId} />}
         {activeTab === "Readiness checklist" && <ReadinessChecklistTab runId={runId} />}
         {activeTab === "Watchlist" && <WatchlistTab rows={watchlistRows} />}
         {activeTab === "Smart charging" && <SmartChargingTab tick={tick} />}
