@@ -247,3 +247,38 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
   not a re-solved counterfactual.
 - **Next**: commit S6 on Tayyab's word (committer subagent); S7 = resident PWA + personas + depot view
   (`lumen-s7-web`).
+
+## 2026-09-16 — S7 resident PWA + ML track (workers `lumen-s7-web`, `lumen-s7-ml`, both Sonnet, in parallel)
+- **Web (web/, sim/lumen_sim/api/routes_citizen.py)**: persona chooser + real five-step onboarding (profile with
+  address → cell/district/group, language, household, medical-dependency flag; home energy; vehicle from a
+  36-model EV list with kWh/kW/V2G flags; V2G consent with reserve slider, tariff summary, contact preference;
+  summary), Settings with delete-my-data, everyday home (status, share ring, price strip, usage, bill tip, CO₂),
+  crisis mode (rotation strip labelled illustrative, EV-helping card gated on V2G + consent, nearest powered hub,
+  alerts inbox, I'm okay / need help / report outage / volunteer EV with offline queue + replay, citizen
+  assistant on `/agent/citizen`), depot view with vehicle drawer, PWA manifest + service worker scoped to
+  /citizen/ with an API allowlist (never /runs/*), console Welfare tab in both modes + welfare map layer with
+  count-scaled markers, legend and hover card. Citizen API: profiles (validated, capped, mirrored from
+  localStorage), check-ins bound to an existing profile, welfare per run, depots, alerts inbox.
+  **Evidence** (supervisor): lint, tsc, vitest 235/235 (42 files), build, Playwright 9/9 (3× clean by the
+  worker, 1× here); 17 screenshots at 390×844 / 1440×900. Reviews: Opus (2 CRITICAL + 9 HIGH fixed: SW poisoning
+  the console, uncapped stores, check-in impersonation, privacy copy, fabricated rotation/storm copy), then a
+  second round (deterministic offline e2e, welfare marker sizing).
+- **ML (sim/lumen_sim/ml/, sim/models/, sim/scripts/hpc/, docs/ML.md, docs/ml/figures/)**: HPC data pull
+  (3 y Elering hourly + Open-Meteo archive, jobs 966221–966245 on `short`), LightGBM demand (p10/p50/p90),
+  PV (kW/kWp, synthetic clear-sky proxy target), EV plug-in availability (synthetic-to-synthetic) and an
+  IsolationForest cyber detector; sha256 manifest, version-checked bundles, graceful fallback when
+  `sim/models/` is empty (tests both ways); `GET /forecasts/{city}` (bounded, rate-limited); MILP hook opt-in
+  only (`use_ml_forecast`, `LUMEN_ML_FORECAST=1`), ratio clamped, critical tiers never scaled; cyber detector
+  wired into the `cyber_scada` run path on a synthetic telemetry ramp. Honest metrics: demand 72 h MAPE 15.1 %
+  (1-step 9.8 % vs naive 14.1 %, band coverage 51 % of nominal 80 %), PV R² 0.999 on a proxy, EV MAE 0.02,
+  cyber 30/30 runs caught, P 0.87 / R 0.51, detection latency ≈ 25 min. Figures for the team: 5 PNG+PDF incl.
+  a 16:9 summary dashboard. **Evidence** (supervisor): pytest 658 passed, ruff clean. Reviews: Opus
+  (4 CRITICAL + 6 HIGH fixed), round 2 for the flag and cyber wiring.
+- **Decisions**: RL fallback policy dropped (rule-based degraded controller stays); LSTM benchmark skipped.
+  Pitch wording: "the detector runs live on simulated SCADA telemetry", not "found the attack unaided".
+- **Carried to S8**: per-vehicle depot rows are a deterministic disaggregation (no per-vehicle telemetry);
+  address → cell is approximate (hash within district) until a geocoder exists; rotation strip needs the
+  scheduler's real group timetable via the API; profile `vulnerable` segment is only used by alerts; demand band
+  calibration; live weather/lag features for the demand model; transport hubs (airport, ferry, rail, bus, tram)
+  in the site registry + pictograms.
+- **Next**: commit S7 on Tayyab's word; S8 = presets & replays + everyday-mode polish + transport hubs.

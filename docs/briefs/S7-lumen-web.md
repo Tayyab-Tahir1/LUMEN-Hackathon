@@ -48,3 +48,34 @@ it; offline load of the citizen home with the API stopped (Playwright `context.s
 installable check (or `npx lighthouse` output) pasted. Screenshots at 390×844 (citizen) and 1440×900 (depot,
 welfare tab) in docs/design/screens/. Reply to "Lumen supervisor fable" with outputs, screenshot list, remaining
 gaps. Stop your dev server and the API when you are told the session is accepted.
+
+## Addendum (2026-09-16, from Tayyab) — proper onboarding, not a persona shortcut
+The PWA must behave like a real consumer app. The persona chooser stays as the demo shortcut ("try as …"), but
+the primary path is an onboarding flow:
+8. **Onboarding** `/citizen/onboarding` (multi-step, one-thumb, progress dots, back/next, resumable):
+   a. Profile: name, address (Tallinn street search against the twin's cells: street/area typeahead from the OSM
+      site + district registry, or a map pin) → resolved to cell, district and outage group; language (ET / RU /
+      EN / UK); household size; "someone in the household depends on powered medical equipment" toggle
+      (marks the account vulnerable → T1 treatment + priority alerts).
+   b. Home energy: type (flat / house), heating (district / heat pump / electric / gas), has PV (kWp), has home
+      battery (kWh). Prosumer fields shown only when PV is on.
+   c. Vehicle: "Do you have an EV?" → pick make + model from a searchable list (`web/lib/citizen/evModels.ts`,
+      ≈ 30 common EU models with battery kWh, AC/DC charge kW, V2G-capable flag, e.g. Nissan Leaf, VW ID.4,
+      Kia EV6, Hyundai Ioniq 5, Tesla Model 3/Y, Škoda Enyaq, Renault Zoe, Polestar 2, Volvo EX30, MG4 …),
+      year, home charger (none / 11 kW AC / 22 kW AC / bidirectional), usual departure time, min SoC at
+      departure. Non-V2G models get an honest note ("your car can be pre-charged but cannot feed the grid").
+   d. V2G consent: participation mode (home-only / crisis-only / always), reserve SoC slider (default 40 %),
+      compensation summary (standby €/month, crisis €/kWh, degradation compensation), explicit opt-in checkbox;
+      "I'm okay / need help" contact preference; notification permissions (push if available, else in-app).
+   e. Summary card → "Finish" → everyday home renders from THIS profile (share ring uses the chosen car's kWh
+      and reserve; bill projection uses household + heating; price and CO₂ still from the live snapshots).
+   Profile edits later from a Settings screen (avatar initials, all fields editable, "delete my data").
+9. **Storage**: profile in localStorage (offline-first) and mirrored to the API by `POST /citizen/profiles`
+   (in-memory, demo-scoped, returns an id; add to routes_citizen.py with a pydantic model, validation, rate
+   limit, and tests). Check-ins and volunteer actions carry the profile id and the car's kWh so the console's
+   Welfare tab and volunteer list show real values. No passwords, no email verification — say "demo account"
+   in the UI copy, but every field must validate (required, ranges, address must resolve).
+10. Demo personas become pre-filled profiles that go through the same code path (chooser = "load this
+    profile"), so the stage demo and a real user see the same screens.
+Add the onboarding flow to the e2e (complete onboarding with an EV → home shows the car's kWh in the ring) and
+the screenshots (each onboarding step at 390×844).

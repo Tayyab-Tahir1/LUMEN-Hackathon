@@ -8,6 +8,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 sim/.venv/
+sim/*.egg-info/
 # node
 web/node_modules/
 web/.next/
@@ -16,5 +17,9 @@ web/playwright-report/
 web/test-results/
 # data caches (snapshots that ARE shipped live in sim/data and are committed explicitly)
 sim/data/cache/
+# S7 ML training data (regenerate via sim/scripts/ml_generate_*.py + docs/ML.md's retrain steps)
+sim/data/ml/
 # os
 .DS_Store
+# ML figures are regenerated locally (sim/scripts/ml_make_figures.py), not committed
+docs/ml/figures/

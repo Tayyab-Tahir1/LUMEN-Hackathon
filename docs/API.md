@@ -30,6 +30,12 @@ OpenAPI schema in S5). All request/response bodies are pydantic-validated.
 | POST | `/alerts` | `{segment, text, channel}` → logged, demo sink (no real delivery integration — out of S4 scope) |
 | GET | `/consumers/{persona}` | synthetic PWA persona data — `family_kesklinn`, `ev_owner_lasnamae`, `prosumer_pirita` |
 | GET | `/scenarios/{id}/capacity-gap` | the capacity-gap KPI for a scenario with **no run required at all** — builds a fresh `ScenarioContext` and returns instantly, the number a pitch slide should hit instead of waiting on a multi-minute MILP run |
+| GET | `/alerts` | `?segment=&since=` → `[AlertResponse]`, newest first — every alert `POST /alerts` has logged so far (see "Citizen PWA endpoints" below) |
+| POST | `/citizen/checkins` | `{persona?, profile_id?, cell_id, kind: ok\|need_help\|outage\|volunteer_ev, note?, hub_id?, car_kwh?}` → logged `CheckinResponse`. 404 for an unknown `cell_id` |
+| GET | `/runs/{id}/welfare` | `{run_id, counts_by_cell, need_help, volunteer_evs}` — aggregates every stored check-in (single global demo store, not partitioned per run — see below) |
+| GET | `/depots/{city}` | `?scenario_id=` → `DerInventoryResponse` filtered to `fleet_type` `bus`/`van` — the depot-operator view |
+| POST | `/citizen/profiles` | citizen household profile (identity, dwelling, vehicle/V2G consent) → stored `CitizenProfileResponse`. 404 for an unknown `cell_id` |
+| GET | `/citizen/profiles/{id}` | fetch a stored citizen profile — 404 for an unknown id |
 | WS | `/runs/{id}/stream` | tick playback, see below |
 
 Every POST endpoint is rate-limited: 20 requests / 10s per client IP (`lumen_sim/api/rate_limit.py`,
@@ -135,6 +141,20 @@ run's slot (`RunManager._release_slot`) is idempotent — guarded by `Run.slot_a
 `slot_released` under the manager's lock — so it is safe for both the run's own `_execute` (in its
 `finally` block, the normal path) and an external `delete()`/`reap_stale()` call (tearing a
 `"running"` or still-queued `"pending"` run down early) to call it without a double-release.
+
+### S7 ML-forecast opt-in (`LUMEN_ML_FORECAST`)
+
+`POST /runs` with `controller_name: "lumen_milp"` normally dispatches with `MilpController.
+use_ml_forecast` at its default of `False` (docs/ML.md) — the demand-growth and PV forecast hooks
+are inert, and every quoted KPI in this repo is reproducible whether or not `sim/models/` exists.
+Setting the **process** env var `LUMEN_ML_FORECAST=1` (also accepts `true`/`yes`/`on`,
+case-insensitive; anything else, including unset, is off) makes `RunManager._execute`
+(`lumen_sim/api/runs.py`) flip `use_ml_forecast=True` on that run's `MilpController` right after
+it's built — every `lumen_milp` run started while the flag is set shows the ML demand/PV forecast
+live; runs for any other `controller_name` are unaffected regardless (the flag only ever touches a
+`MilpController` instance, checked via `registry.is_milp`). Read at call time, not at process
+import time, so flipping it between runs (e.g. in a demo) takes effect on the very next `POST /runs`
+without a restart.
 
 ## OpenAPI operation IDs
 
@@ -255,6 +275,17 @@ affected feeder mid-run, not just a KPI penalty applied after the fact. `library
 other preset's `wrap_for_risk()` call is a no-op — this per-tick controller substitution is
 `cyber_scada`-specific, not a general risk-engine feature.
 
+**The `security_cyber_indicator` precursor driving all of the above is the S7 anomaly detector's
+live score when `sim/models/cyber_iforest.pkl` is present** (docs/ML.md, fix round 2) — `api/runs.
+py`'s `_risk_signals_for()` builds a deterministic synthetic telemetry ramp for `cyber_scada` (
+nominal → a "SCADA compromised" feature vector, linearly over the same 2-hour lead window) and runs
+it through `risk.signals.inject_cyber_signals`/`ml.anomaly.score()` before the `Stepper` ever sees
+it, so `GET /runs/{id}/ticks/{t}`'s `risk["signal:security_cyber_indicator"]` reflects a real
+trained-model output, not a hand-authored curve. Without the artifact, `_risk_signals_for()` returns
+the original scripted `ramp_precursor` value unchanged (graceful no-op) — `risk.degraded_mode`'s
+timing above (flips at tick 8) is honest for both cases either way, since both curves were tuned to
+cross the same thresholds at the same tick.
+
 ## Dynamic shelter activation (M4)
 
 `Stepper._dynamic_shelter_activation` turns on a scenario's designated shelter sites once the risk
@@ -345,3 +376,67 @@ See `sim/tests/test_api_powerflow_concurrency.py` for a real concurrent-request 
   and real live feeds (spot price, irradiance) but there is no per-household smart-meter data in
   this project — see `lumen_sim/api/personas.py`'s module docstring for exactly which parts are
   real vs illustrative.
+
+## Citizen PWA endpoints (S7)
+
+`lumen_sim/api/routes_citizen.py`: the alert feed the PWA polls, welfare check-ins, a bus/van depot
+inventory view, and citizen household profiles. Every store here is a plain in-memory,
+single-process, demo-scoped list/dict — lost on API restart, the same tradeoff `api/runs.py`'s
+`RunManager` already documents for this hackathon session's scope.
+
+### Alerts feed: `GET /alerts`
+
+`POST /alerts` (`routes_misc.create_alert`) validates and logs a targeted alert but historically
+returned it without persisting it anywhere the PWA could poll. `routes_citizen.log_alert` is now
+called right before that endpoint returns, appending to a module-level `_ALERT_LOG`; `GET /alerts`
+serves that log, newest first, optionally filtered by an exact `segment` match and/or
+`created_at >= since`. `routes_misc.py` imports `routes_citizen` for this one call — a safe
+one-way edge, since `routes_citizen.py` never imports `routes_misc`.
+
+### Welfare check-ins: `POST /citizen/checkins`, `GET /runs/{id}/welfare`
+
+`POST /citizen/checkins` accepts `{persona?, profile_id?, cell_id, kind, note?, hub_id?, car_kwh?}`
+where `kind` is one of `ok` / `need_help` / `outage` / `volunteer_ev`. `cell_id` is validated
+against the Tallinn twin's cells (404 if unknown, same 404 convention as every other cell-scoped
+route). Each check-in is stamped with a fresh id and `created_at` and appended to a module-level
+list — rate-limited like every other POST.
+
+`GET /runs/{id}/welfare` aggregates every stored check-in into `counts_by_cell` (one row per cell
+with at least one check-in, tallying `ok`/`need_help`/`outage`/`volunteer_ev`) plus `need_help` and
+`volunteer_evs` worklists, both newest first. **Honest simplification:** check-ins are a single
+global in-memory demo store, not partitioned per run. `run_id` is validated to exist (reusing the
+live `RunManager` `POST /runs` and `GET /runs/{id}` already share) purely so this endpoint's shape
+matches every other `/runs/{id}/...` route — but two concurrent runs would share one welfare
+picture. Acceptable for a single-demo-run hackathon session; a real deployment would key check-ins
+by run or city rather than pooling them globally.
+
+### Depot inventory: `GET /depots/{city}`
+
+`?scenario_id=` (default `tallinn_coldsnap`, same default as `GET /cities/{id}/ders`) → the same
+`der_inventory.build_der_inventory` result as `GET /cities/{id}/ders`, filtered to
+`fleet_type in {bus, van}` — the depot-operator's view of the twin's city-fleet EV clusters.
+Cluster-level, not individual vehicles, like every other DER row (`domain/ders.py`'s EVCluster
+docstring: "the MILP dispatches clusters, not individual vehicles"). The filtered summary's
+`battery_capacity_kwh`/`battery_power_kw`/`genset_power_kw`/`genset_count` are always `0.0`/`0` —
+no battery or genset asset is ever a bus/van fleet member — zeroed rather than omitted, matching
+`DerInventorySummary`'s "always present" convention (see the DER inventory section above).
+
+### Citizen profiles: `POST /citizen/profiles`, `GET /citizen/profiles/{id}`
+
+A citizen's PWA household profile: identity/location (`name`, `address`, `cell_id`, `district_id`,
+`outage_group`, `language`), dwelling (`household_size`, `medical_dependency`, `home_type`,
+`heating`, PV/battery ownership), and an optional vehicle profile plus V2G consent
+(`participation`, `reserve_soc_pct` clamped to `[10, 80]`, `opt_in`, `notification`). `cell_id` is
+validated against the Tallinn twin the same way check-ins are (404 if unknown). Stored in-memory
+keyed by a fresh id, `created_at == updated_at` on creation — **this is a demo-scoped store, not a
+real customer registry**: it has no relation to the synthetic `consumers/{persona}` personas
+(`api/personas.py`), and every profile is lost on API restart, same as the checkin/alert stores
+above.
+
+### S7 addition to `GET /consumers/{persona}`: `cell_id`, `district_id`
+
+The response now also carries `cell_id` and `district_id` (previously only `outage_group`, the
+cell's group id, was exposed) so the resident-app onboarding flow's "load this profile" path
+(pre-filled demo personas, docs/briefs/S7-lumen-web.md addendum item 10) can build a full
+`CitizenProfile` — location fields included — from one persona fetch instead of also needing
+`GET /cities/{id}` client-side to reverse a group id back into a cell.

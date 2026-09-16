@@ -29,3 +29,45 @@ fallback policy. Request GPUs with `--gres=gpu:A100:1` or `--gres=gpu:L40:1`.
 - Data pulled to `~/Tehnopol/data/{elering,open-meteo,sim}`; trained artifacts to `~/Tehnopol/models`, then
   `scp` back into `sim/models/` (ONNX/pickle, < 50 MB each).
 - Never put API keys on the cluster. Never train on the laptop.
+- **`#SBATCH` directives do not expand shell variables.** `#SBATCH --chdir=$HOME/Tehnopol/logs`
+  does not resolve `$HOME` — SLURM takes it literally and creates a job working directory named
+  `$HOME` (verified empirically 2026-09-16: a test job created
+  `/gpfs/mariana/home/tayyab/$HOME/Tehnopol/logs/`, cleaned up with
+  `rm -rf "/gpfs/mariana/home/tayyab/\$HOME"`). `$HOME` and friends only expand inside the bash
+  *body* of an `.sbatch` script, after the `#SBATCH` header lines. Don't use `--chdir` with a
+  variable; instead `cd` to the target directory yourself before `sbatch`, e.g.
+  `mkdir -p ~/Tehnopol/logs && cd ~/Tehnopol/logs && sbatch ~/Tehnopol/jobs/<script>.sbatch`.
+
+## S7 run log (2026-09-16, worker `lumen-s7-ml`)
+
+`~/Tehnopol/env` created: `conda create -p ~/Tehnopol/env python=3.12`, then
+`pip install lightgbm scikit-learn pandas pyarrow httpx numpy` (lightgbm 4.7.0, scikit-learn 1.9.1,
+pandas 2.3.3 — versions matched exactly against the laptop `lumen` env so pickled models unpickle
+cleanly; an earlier version of this doc wrongly said pandas 3.0.3). All jobs ran on `partition=short`
+and completed well inside its 4 h limit:
+
+**Initial run:**
+
+| Job ID | Name | Elapsed | State |
+|---|---|---|---|
+| 966221 | lumen-pull-data | 00:00:11 | COMPLETED |
+| 966226 | lumen-train-demand | 00:00:09 | COMPLETED |
+| 966227 | lumen-train-pv | 00:00:07 | COMPLETED |
+| 966228 | lumen-train-ev-availability | 00:00:06 | COMPLETED |
+| 966229 | lumen-train-cyber-iforest | 00:00:08 | COMPLETED |
+
+**Fix-round-1 retrain** (`docs/briefs/S7-ml-fixes.md` items 6/15/18 — corrected `subsample_freq`,
+honest docstrings, embedded `versions` dict in each bundle; also where the `--chdir`/`$HOME` bug
+above was found and fixed):
+
+| Job ID | Name | Elapsed | State |
+|---|---|---|---|
+| 966242 | lumen-train-demand | 00:00:07 | COMPLETED |
+| 966243 | lumen-train-pv | 00:00:05 | COMPLETED |
+| 966244 | lumen-train-ev-availability | 00:00:05 | COMPLETED |
+| 966245 | lumen-train-cyber-iforest | 00:00:06 | COMPLETED |
+
+`sacct -j 966221,966226,966227,966228,966229,966242,966243,966244,966245 --format=JobID,JobName,Partition,Elapsed,State -X`
+confirmed all nine COMPLETED with exit code 0:0. No GPU partition was needed — LightGBM/IsolationForest
+on this data volume (≈26k hourly rows × 2 sources, ≈38k/58k synthetic rows) trains in single-digit
+seconds on CPU. Full metrics, data provenance, and honest limitations: `docs/ML.md`.
