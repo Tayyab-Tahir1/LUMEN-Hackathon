@@ -14,16 +14,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from lumen_sim.api.registry import ScenarioContext, build_context, build_controller
+from lumen_sim.api.registry import ScenarioContext, build_context, build_controller, is_milp
 from lumen_sim.domain import Site
 from lumen_sim.engine.baselines import Controller
 from lumen_sim.engine.degraded import DegradedController
 from lumen_sim.engine.records import TickRecord
 from lumen_sim.engine.stepper import ScenarioResult, Stepper
 from lumen_sim.kpi import compute_kpis
-from lumen_sim.risk.signals import PrecursorSignal
+from lumen_sim.ml import loader as ml_loader
+from lumen_sim.risk.signals import PrecursorSignal, inject_cyber_signals
 from lumen_sim.risk.state_machine import degraded_mode
 from lumen_sim.scenarios.assets import build_baselines
+from lumen_sim.scenarios.base import Scenario
 from lumen_sim.scenarios.library import PRESETS
 from lumen_sim.scenarios.risk_timeline import risk_signals_by_tick
 
@@ -53,11 +55,74 @@ _SEMAPHORE_POLL_S = 0.5
 # requested; every other preset's requested controller is honoured as-is.
 CYBER_DEGRADED_SCENARIO_ID = "cyber_scada"
 
+# S7 fix round 2 item 1: `LUMEN_ML_FORECAST=1` opts a demo run's `MilpController` into the S7
+# demand/PV forecast hooks (`optim.controller.MilpController.use_ml_forecast`, default off --
+# `scenarios/assets.py.build_milp_controller` never sets it, so every existing quoted KPI stays
+# reproducible unless this env var is explicitly set for the process). Read at call time, not
+# import time, so tests can `monkeypatch.setenv` per-test without reloading this module.
+_ML_FORECAST_ENV_VAR = "LUMEN_ML_FORECAST"
+_ML_FORECAST_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def _ml_forecast_enabled() -> bool:
+    return os.environ.get(_ML_FORECAST_ENV_VAR, "").strip().lower() in _ML_FORECAST_TRUTHY
+
+
+# S7 fix round 2 item 2: stand-in telemetry for `cyber_scada` (the engine has no telemetry-feature
+# pipeline yet, docs/ML.md's honest limitation), ramped linearly from nominal at tick 0 to a
+# "SCADA compromised" feature vector at the scenario's own hazard trigger tick and held there after
+# -- the same lead-time-ramp shape `ramp_precursor` already uses for the scripted signal this
+# replaces (`scenarios/risk_timeline.py.PRECURSOR_SPECS["cyber_scada"]`, lead_time_h=2.0, which for
+# this preset equals its own trigger tick exactly, so the ramp spans tick 0..trigger_tick). The
+# attack vector blends a command/frequency-jitter bump (flooded setpoints) with a reading/residual
+# drift (spoofed readings) -- chosen empirically so the trained detector's live score crosses
+# Warning partway through the ramp and reaches Emergency (>=0.9) at the trigger tick, matching what
+# `sim/tests/test_api_risk_all_presets.py` already expects of every preset's precursor. Deterministic
+# (no RNG): a demo run must reproduce the same score every time.
+_CYBER_NOMINAL_FEATURES = {
+    "reading_delta": 0.8, "command_rate": 1.2, "staleness_s": 12.0, "freq_jitter_hz": 0.02, "residual": 0.15,
+}
+_CYBER_ATTACK_FEATURES = {
+    "reading_delta": 0.8 * 1.5,
+    "command_rate": 1.2 * 3.0,
+    "staleness_s": 12.0,
+    "freq_jitter_hz": 0.02 * 1.5,
+    "residual": 0.15 * 1.8,
+}
+
+
+def _cyber_telemetry_by_tick(scenario: Scenario, n_ticks: int) -> dict[int, dict[str, float]]:
+    trigger_tick = scenario.hazard_events[0].trigger_tick if scenario.hazard_events else 0
+    out: dict[int, dict[str, float]] = {}
+    for tick in range(n_ticks):
+        frac = 1.0 if trigger_tick <= 0 else min(1.0, tick / trigger_tick)
+        out[tick] = {
+            key: nominal + frac * (_CYBER_ATTACK_FEATURES[key] - nominal)
+            for key, nominal in _CYBER_NOMINAL_FEATURES.items()
+        }
+    return out
+
+
+def _risk_signals_for(ctx: ScenarioContext, n_ticks: int) -> dict[int, tuple[PrecursorSignal, ...]]:
+    """`risk_signals_by_tick(...)` plus, for `cyber_scada` only and only when
+    `sim/models/cyber_iforest.pkl` is present, the anomaly detector's live score in place of the
+    scripted `security_cyber_indicator` ramp (S7 fix round 2 item 2 -- `inject_cyber_signals` was
+    written in fix round 1 but nothing on the real run path called it). Graceful no-op -- today's
+    scripted-ramp behaviour, completely unchanged -- without the artifact: `ml.anomaly.score`'s
+    heuristic fallback would otherwise quietly substitute a *different* number than the documented
+    demo ramp for a run with no trained model, which is not "no-op"."""
+    signals = risk_signals_by_tick(ctx.scenario_id, ctx.scenario, n_ticks)
+    if ctx.scenario_id != CYBER_DEGRADED_SCENARIO_ID or ml_loader.load_cyber() is None:
+        return signals
+    telemetry = _cyber_telemetry_by_tick(ctx.scenario, n_ticks)
+    return inject_cyber_signals(signals, telemetry)
+
 
 def build_stepper(ctx: ScenarioContext, n_ticks: int) -> Stepper:
     """Mirrors `scenarios.run_compare.make_stepper`'s wiring exactly, plus the S4 risk engine:
-    every scenario's precursor signals (`scenarios.risk_timeline`) are wired in so `TickRecord.risk`
-    is populated for every real run, not just tests that build a `Stepper` by hand."""
+    every scenario's precursor signals (`scenarios.risk_timeline`, `_risk_signals_for` above) are
+    wired in so `TickRecord.risk` is populated for every real run, not just tests that build a
+    `Stepper` by hand."""
     return Stepper(
         city=ctx.city,
         hazard_events=ctx.scenario.hazard_events,
@@ -70,7 +135,7 @@ def build_stepper(ctx: ScenarioContext, n_ticks: int) -> Stepper:
         asset_host_site_ids=ctx.fleet.host_site_ids,
         grid_import_cap_kw=ctx.grid_import_cap_kw,
         damaged_edges=ctx.scenario.damaged_edges,
-        risk_signals_by_tick=risk_signals_by_tick(ctx.scenario_id, ctx.scenario, n_ticks),
+        risk_signals_by_tick=_risk_signals_for(ctx, n_ticks),
     )
 
 
@@ -104,9 +169,7 @@ def wrap_for_risk(controller: Controller, ctx: ScenarioContext, n_ticks: int) ->
     baseline_name = PRESETS[ctx.scenario_id].current_practice_baseline
     baseline = build_baselines(ctx.city, ctx.fleet)[baseline_name]
     manual = DegradedController(baseline, scada_lost_cell_ids=affected)
-    return CyberDegradedController(
-        controller, manual, risk_signals_by_tick(ctx.scenario_id, ctx.scenario, n_ticks)
-    )
+    return CyberDegradedController(controller, manual, _risk_signals_for(ctx, n_ticks))
 
 
 @dataclass
@@ -264,6 +327,8 @@ class RunManager:
         try:
             run.status = "running"
             controller = build_controller(run.controller_name, run.ctx)
+            if is_milp(controller) and _ml_forecast_enabled():
+                controller.use_ml_forecast = True
             controller = wrap_for_risk(controller, run.ctx, run.n_ticks)
             stepper = build_stepper(run.ctx, run.n_ticks)
             result = stepper.run(

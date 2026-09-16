@@ -24,6 +24,8 @@ from lumen_sim.engine.baselines import Controller
 from lumen_sim.engine.clock import TICK_HOURS, TICK_MINUTES, TICKS_PER_HOUR
 from lumen_sim.engine.der_dynamics import v2g_pool_capacity_kwh
 from lumen_sim.engine.state import Actions, ForecastWindow, SimState
+from lumen_sim.ml import forecast as ml_forecast
+from lumen_sim.ml import loader as ml_loader
 from lumen_sim.optim.aggregation import battery_storage_specs, ev_cluster_storage_specs
 from lumen_sim.optim.heuristic import HeuristicFallback
 from lumen_sim.optim.model import solve_dispatch
@@ -56,6 +58,7 @@ class _Horizon:
     temperature_c: tuple[float, ...]
     import_cap_kw: tuple[float | None, ...]
     clock_hours: tuple[int, ...]
+    timestamps: tuple[datetime, ...] = ()
 
     def __len__(self) -> int:
         return len(self.tick_hours)
@@ -81,6 +84,12 @@ class MilpController:
     weights: ObjectiveWeights = field(default_factory=ObjectiveWeights)
     fallback: Controller = field(default_factory=HeuristicFallback)
     warm_start_enabled: bool = True
+    # S7 fix round 1 item 1: opt-in gate for the ML demand/PV hooks below -- off by default so
+    # every KPI this project has quoted stays reproducible whether or not `sim/models/` exists.
+    # `scenarios/assets.py.build_milp_controller` leaves this off; `api/runs.py._execute` (S7 fix
+    # round 2 item 1) flips it on for a run's `MilpController` when the process has
+    # `LUMEN_ML_FORECAST=1` set, for a demo run that specifically wants to show the ML track live.
+    use_ml_forecast: bool = False
     # Native tick at which the grid is forecast to return (an operator's ETR). When the outage runs
     # past the horizon, each window may burn only its pro-rata share of the remaining fuel (M5).
     restoration_tick: int | None = None
@@ -149,7 +158,7 @@ class MilpController:
         known_temp = (state.weather_now_c, *forecast.temperature_c)
         known_cap = (state.grid_import_cap_kw, *forecast.grid_import_cap_kw)
 
-        demand, temperature, caps, clock_hours = [], [], [], []
+        demand, temperature, caps, clock_hours, timestamps = [], [], [], [], []
         native_offset = 0
         for index, hours in enumerate(tick_hours):
             source = min(index, len(known_demand) - 1)
@@ -157,8 +166,66 @@ class MilpController:
             temperature.append(known_temp[min(index, len(known_temp) - 1)])
             caps.append(known_cap[min(index, len(known_cap) - 1)])
             clock_hours.append(self._clock_hour(state.tick + native_offset))
+            if self.start is not None:
+                timestamps.append(self.start + timedelta(minutes=TICK_MINUTES * (state.tick + native_offset)))
             native_offset += round(hours / TICK_HOURS)
-        return _Horizon(tick_hours, tuple(demand), tuple(temperature), tuple(caps), tuple(clock_hours))
+        demand = self._apply_ml_demand_growth(demand, len(known_demand), timestamps)
+        return _Horizon(
+            tick_hours, tuple(demand), tuple(temperature), tuple(caps), tuple(clock_hours), tuple(timestamps)
+        )
+
+    # A pickled-in growth ratio this far from 1.0 is almost certainly a bad forecast (a stale or
+    # miscalibrated artifact), not a real demand swing -- clamped rather than trusted outright
+    # (S7 fix round 1, item 2: an unclamped ratio let one bad tick roughly double or halve the
+    # MILP's demand projection with no test catching it).
+    _ML_DEMAND_RATIO_BOUNDS = (0.5, 1.5)
+
+    def _apply_ml_demand_growth(
+        self,
+        demand: list[dict[str, dict[Tier, TierDemand]]],
+        n_known: int,
+        timestamps: list[datetime],
+    ) -> list[dict[str, dict[Tier, TierDemand]]]:
+        """Scales `_project`'s held/persisted tail (beyond `ForecastWindow`'s native lookahead) by
+        the S7 demand forecaster's p50 growth ratio instead of flat persistence -- **opt-in**
+        (`self.use_ml_forecast`, default `False`): S7 fix round 1 item 1 found this silently
+        changed every quoted KPI (T0 survival 2.75 h vs 2.25 h) whenever `demand_lgbm.pkl` merely
+        existed on disk, with no test on either side. With the flag off, artifact absent, no
+        `start` anchor, or a degenerate/non-positive band this is a no-op, byte-identical to plain
+        persistence. `CRITICAL_TIERS`' `essential_kw` (the life-safety floor) is never scaled --
+        only `comfort_kw` moves for those tiers (item 10); other tiers scale both."""
+        anchor_index = n_known - 1
+        if (
+            not self.use_ml_forecast
+            or ml_loader.load_demand() is None
+            or anchor_index < 0
+            or len(timestamps) <= anchor_index
+        ):
+            return demand
+        anchor_time = timestamps[anchor_index]
+        horizon_h = max(1, round((timestamps[-1] - anchor_time).total_seconds() / 3600) + 1)
+        band = ml_forecast.demand_band(anchor_time, horizon_h=horizon_h)
+        anchor_mw = band.p50_mw[0]
+        if anchor_mw <= 0 or min(band.p50_mw) <= 0:
+            return demand
+        lo, hi = self._ML_DEMAND_RATIO_BOUNDS
+        scaled = list(demand)
+        for index in range(anchor_index + 1, len(demand)):
+            hours_ahead = max(0, round((timestamps[index] - anchor_time).total_seconds() / 3600))
+            raw_ratio = band.p50_mw[min(hours_ahead, len(band.p50_mw) - 1)] / anchor_mw
+            ratio = min(max(raw_ratio, lo), hi)
+            scaled[index] = {
+                cell_id: {
+                    tier: (
+                        TierDemand(td.essential_kw, td.comfort_kw * ratio)
+                        if tier in CRITICAL_TIERS
+                        else TierDemand(td.essential_kw * ratio, td.comfort_kw * ratio)
+                    )
+                    for tier, td in tiers.items()
+                }
+                for cell_id, tiers in demand[index].items()
+            }
+        return scaled
 
     def _clock_hour(self, native_tick: int) -> int:
         if self.start is None:
@@ -185,7 +252,7 @@ class MilpController:
                 for genset in state.der.gensets
             ),
             pvs=tuple(
-                PVSpec(id=pv.id, cell_id=pv.cell_id, forecast_kw=self._pv_forecast_kw(pv, n_ticks))
+                PVSpec(id=pv.id, cell_id=pv.cell_id, forecast_kw=self._pv_forecast_kw(pv, horizon))
                 for pv in self.pvs
             ),
             edges=tuple(
@@ -227,11 +294,28 @@ class MilpController:
             temps_c=horizon.temperature_c, hours=horizon.clock_hours,
         ) + battery_storage_specs(batteries, energy_by_battery, n_ticks=len(horizon))
 
-    def _pv_forecast_kw(self, pv: PV, n_ticks: int) -> tuple[float, ...]:
-        """No irradiance forecast exists yet (`ForecastWindow` has no PV field and the Tallinn
-        snapshot has no PV assets), so a PV asset is modelled as producing nothing until S8 adds
-        one -- the variable and its curtailment output exist so that change is a data change."""
-        return (0.0,) * n_ticks
+    def _pv_forecast_kw(self, pv: PV, horizon: _Horizon) -> tuple[float, ...]:
+        """The Tallinn snapshot has no PV assets yet (`self.pvs` is empty until S8), so this stays
+        practically dead code today -- the variable and its curtailment output exist so adding a
+        PV asset is a data change, not a code change. When a PV *is* configured and
+        `self.use_ml_forecast` is set, it uses the S7 PV forecaster (`ml.forecast.pv_kw_per_kwp`)
+        if `sim/models/pv_lgbm.pkl` is loaded and a `start` anchor is set; otherwise (including the
+        flag off, S7 fix round 1 item 1's opt-in gate) it falls back to zero production, same as
+        before S7."""
+        n_ticks = len(horizon)
+        if not self.use_ml_forecast or ml_loader.load_pv() is None or not horizon.timestamps:
+            return (0.0,) * n_ticks
+        anchor = horizon.timestamps[0]
+        horizon_h = max(1, round((horizon.timestamps[-1] - anchor).total_seconds() / 3600) + 1)
+        kw_per_kwp = ml_forecast.pv_kw_per_kwp(anchor, horizon_h=horizon_h)
+        result = []
+        for ts in horizon.timestamps:
+            hours_ahead = max(0, round((ts - anchor).total_seconds() / 3600))
+            # `PV.capacity_kw` is treated as a kWp (peak/nameplate) rating here, matching
+            # `ml.forecast.pv_kw_per_kwp`'s per-kWp contract -- `domain/ders.py`'s `PV` model has
+            # no separate kWp field yet (S8), so this is a documented unit assumption, not a bug.
+            result.append(pv.capacity_kw * kw_per_kwp[min(hours_ahead, len(kw_per_kwp) - 1)])
+        return tuple(result)
 
     # --- solution -> actions -------------------------------------------------------------------
 

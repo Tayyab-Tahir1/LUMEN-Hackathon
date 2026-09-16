@@ -1,0 +1,6 @@
+{
+  "cyber_iforest.pkl": "10f432a0a9e7b745dbac73ae4853cef5fb11e7e4899115d9d4415e38fa0cc8ed",
+  "demand_lgbm.pkl": "95ec15cc729b15d799c537885c6c48fd1a94eb9b2d3122e1056ce1db7ef7d60c",
+  "ev_availability_lgbm.pkl": "db0f17f4186ad6f118ba748c94b94a612343a2c763103ec20a222d998bb77a35",
+  "pv_lgbm.pkl": "b90032961e520f253ca2636c34700d8ad71b13876feab46c84c7c587f3f3aadc"
+}

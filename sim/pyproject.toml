@@ -9,7 +9,10 @@ requires-python = ">=3.12"
 # per the S6 brief rather than left undeclared like the rest, since it's optional at import time
 # (`agent/llm.py`'s `OpenAIProvider` guards the import) and worth surfacing as a real requirement
 # for anyone who does want the real provider, not just the mock one pytest uses.
-dependencies = ["openai>=3.13.0"]
+# `lightgbm`/`scikit-learn` are pinned exact (S7 fix round 1 item 6), not >=, because
+# `ml.loader` warns on any installed-version mismatch against what trained each pickled artifact
+# (docs/ML.md) -- an exact pin keeps that warning silent on a normal `pip install -e sim`.
+dependencies = ["openai>=3.13.0", "lightgbm==4.7.0", "scikit-learn==1.9.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

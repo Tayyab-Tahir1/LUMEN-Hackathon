@@ -1,0 +1,15 @@
+{
+  "n_train": 21887,
+  "n_test": 4417,
+  "mape_pct_daylight": 2.869686279901292,
+  "mae_kw_per_kwp": 0.0028561701650275445,
+  "r2": 0.9992396158882418,
+  "performance_ratio": 0.8,
+  "feature_importance": {
+    "shortwave_radiation": 2294,
+    "cloud_cover": 966,
+    "temperature_2m": 1777,
+    "hour": 2035,
+    "day_of_year": 1928
+  }
+}

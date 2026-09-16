@@ -1,0 +1,31 @@
+{
+  "n_train": 21616,
+  "n_test": 4412,
+  "test_start": "2026-03-14 23:00:00+00:00",
+  "test_end": "2026-09-14 23:00:00+00:00",
+  "model_p50": {
+    "mape_pct": 9.827976298586744,
+    "mae_mw": 73.90521861820481
+  },
+  "seasonal_naive_baseline": {
+    "mape_pct": 14.081219136093843,
+    "mae_mw": 108.25303131610758
+  },
+  "pinball_loss": {
+    "p10": 21.3284227430307,
+    "p50": 36.95260930910241,
+    "p90": 18.60427487469855
+  },
+  "coverage_p10_p90_pct": 51.22393472348141,
+  "feature_importance": {
+    "hour": 1624,
+    "weekday": 1201,
+    "is_holiday": 215,
+    "temperature_2m": 1749,
+    "heating_degree": 764,
+    "wind_speed_10m": 1605,
+    "shortwave_radiation": 1272,
+    "load_lag_24h": 1885,
+    "load_lag_168h": 1685
+  }
+}

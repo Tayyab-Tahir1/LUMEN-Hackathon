@@ -1,0 +1,21 @@
+{
+  "n_train_runs": 168,
+  "n_test_runs": 72,
+  "n_train_ticks_normal": 39127,
+  "detection_threshold": 0.7,
+  "precision": 0.8650306748466258,
+  "recall": 0.5099457504520796,
+  "f1": 0.6416382252559727,
+  "tp": 282,
+  "fp": 44,
+  "fn": 271,
+  "tn": 16683,
+  "attack_runs_detected": 30,
+  "attack_runs_total": 30,
+  "mean_detection_latency_ticks": 1.6666666666666667,
+  "median_detection_latency_ticks": 1.0,
+  "score_normalisation": {
+    "raw_score_lo": 0.3691002566499355,
+    "raw_score_hi": 0.70802164162877
+  }
+}

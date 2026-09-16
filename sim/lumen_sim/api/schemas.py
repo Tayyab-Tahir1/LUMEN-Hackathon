@@ -187,6 +187,8 @@ class DerInventoryResponse(BaseModel):
 
 class ConsumerPersonaResponse(BaseModel):
     persona: str
+    cell_id: str  # S7 addition (docs/API.md): the persona's assigned cell, not just its group
+    district_id: str  # S7 addition: the cell's district, for the onboarding "load this profile" path
     outage_group: str
     share_ring: list[str]
     consumption_kwh_by_hour: list[float]
@@ -197,3 +199,141 @@ class ConsumerPersonaResponse(BaseModel):
     pv_production_kwh_by_hour: list[float] | None = None
     export_earnings_eur: float
     co2_avoided_kg: float
+
+
+class CheckinRequest(BaseModel):
+    """One citizen welfare check-in from the PWA (docs/briefs/S7-lumen-web.md): a lightweight
+    "I'm ok" / "I need help" / "there's an outage here" / "I can volunteer my EV" signal, tied to
+    the cell the citizen is reporting from."""
+
+    persona: str | None = Field(default=None, max_length=80)
+    profile_id: str | None = Field(default=None, max_length=80)
+    cell_id: str = Field(max_length=80)
+    kind: Literal["ok", "need_help", "outage", "volunteer_ev"]
+    note: str | None = Field(default=None, max_length=280)
+    hub_id: str | None = Field(default=None, max_length=80)
+    car_kwh: float | None = None
+
+
+class CheckinResponse(CheckinRequest):
+    checkin_id: str
+    created_at: datetime
+
+
+class WelfareCellCount(BaseModel):
+    cell_id: str
+    ok: int
+    need_help: int
+    outage: int
+    volunteer_ev: int
+
+
+class WelfareResponse(BaseModel):
+    """`GET /runs/{id}/welfare`'s aggregated view of every checked-in citizen (see
+    `routes_citizen.get_run_welfare`'s docstring for the honest "single global demo store, not
+    partitioned per run" caveat)."""
+
+    run_id: str
+    counts_by_cell: list[WelfareCellCount]
+    need_help: list[CheckinResponse]
+    volunteer_evs: list[CheckinResponse]
+
+
+class DepotInventoryResponse(BaseModel):
+    """`GET /depots/{city}`: `DerInventoryResponse` pre-filtered to fleet types `bus`/`van` for the
+    depot-operator view -- same cluster-level shapes, not individual vehicles (`domain/ders.py`'s
+    "the MILP dispatches clusters, not individual vehicles" doctrine)."""
+
+    city_id: str
+    scenario_id: str
+    depots: list[DerAssetRow]
+    summary: DerInventorySummary
+
+
+class CitizenVehicleProfile(BaseModel):
+    model_id: str
+    make: str
+    model: str
+    year: int
+    battery_kwh: float = Field(gt=0)
+    ac_kw: float = Field(gt=0)
+    dc_kw: float | None = None
+    v2g_capable: bool
+    home_charger: Literal["none", "ac11", "ac22", "bidirectional"]
+    usual_departure_time: str
+    min_soc_at_departure_pct: float = Field(ge=0, le=100)
+
+
+class CitizenV2GConsent(BaseModel):
+    participation: Literal["home_only", "crisis_only", "always"]
+    reserve_soc_pct: float = Field(ge=10, le=80)
+    opt_in: bool
+    notification: Literal["push", "in_app"]
+    contact_preference: Literal["push", "sms", "call"] = "push"
+
+
+class CitizenProfileRequest(BaseModel):
+    """A citizen's PWA household profile: identity/location, dwelling and vehicle/V2G details used
+    to personalise crisis guidance. In-memory/demo-scoped (see `routes_citizen.py`'s module
+    docstring) -- not a real customer registry."""
+
+    name: str = Field(min_length=1, max_length=80)
+    address: str = Field(min_length=1, max_length=160)
+    cell_id: str = Field(max_length=80)
+    district_id: str = Field(max_length=80)
+    outage_group: str = Field(max_length=80)
+    language: Literal["et", "ru", "en", "uk"]
+    household_size: int = Field(ge=1, le=20)
+    medical_dependency: bool
+    home_type: Literal["flat", "house"]
+    heating: Literal["district", "heat_pump", "electric", "gas"]
+    has_pv: bool
+    pv_kwp: float | None = Field(default=None, ge=0)
+    has_battery: bool
+    battery_kwh: float | None = Field(default=None, ge=0)
+    vehicle: CitizenVehicleProfile | None = None
+    v2g: CitizenV2GConsent | None = None
+
+
+class CitizenProfileResponse(CitizenProfileRequest):
+    profile_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class DemandBandPoint(BaseModel):
+    hour: datetime
+    p10_mw: float
+    p50_mw: float
+    p90_mw: float
+
+
+class EvAvailabilitySeries(BaseModel):
+    fleet_type: str
+    share: list[float]
+
+
+class ArtifactProvenance(BaseModel):
+    """One `sim/models/*.pkl`'s on-stage provenance (S7 fix round 1 item 13) -- lets the console
+    show "live model" vs "fallback" with a hash a reviewer can match against `docs/ML.md`."""
+
+    present: bool
+    sha256_short: str | None = None
+
+
+class ForecastResponse(BaseModel):
+    """S7 (docs/ML.md): demand p10/p50/p90 band, PV kW-per-kWp, and EV plug-in-availability share
+    per fleet type, one point per hour of `horizon_h`. `demand_source` is "model" when
+    `sim/models/demand_lgbm.pkl` was loaded, "fallback_climatology" otherwise -- the response shape
+    is identical either way (docs/briefs/S7-lumen-ml.md's graceful-fallback requirement).
+    `artifacts` reports every S7 model's presence + content hash, regardless of whether this
+    particular response used it."""
+
+    city_id: str
+    start: datetime
+    horizon_h: int
+    demand: list[DemandBandPoint]
+    demand_source: str
+    pv_kw_per_kwp: list[float]
+    ev_availability: list[EvAvailabilitySeries]
+    artifacts: dict[str, ArtifactProvenance]

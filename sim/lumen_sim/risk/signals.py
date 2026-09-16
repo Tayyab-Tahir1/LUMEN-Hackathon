@@ -159,3 +159,44 @@ def make_signal(
         lead_time_h=spec["lead_time_h"] if lead_time_h is None else lead_time_h,
         source=spec["source"] if source is None else source,
     )
+
+
+def cyber_signal_from_telemetry(
+    features: dict[str, float], *, lead_time_h: float | None = None
+) -> PrecursorSignal:
+    """Builds `security_cyber_indicator` from a real (or `ml_generate_telemetry.py`-synthetic)
+    telemetry feature dict via the S7 anomaly detector (`ml.anomaly.score`, docs/ML.md) -- an
+    additive alternative for callers that have a feature vector, not a replacement for
+    `scenarios/risk_timeline.py`'s scripted demo ramp, which still drives the coldsnap/strike
+    presets unchanged. `ml.anomaly.score` itself falls back to a heuristic when
+    `sim/models/cyber_iforest.pkl` is absent, so this never raises for a missing artifact."""
+    from lumen_sim.ml.anomaly import score
+
+    return make_signal("security_cyber_indicator", score(features), lead_time_h=lead_time_h)
+
+
+def inject_cyber_signals(
+    risk_signals_by_tick: dict[int, tuple[PrecursorSignal, ...]],
+    telemetry_by_tick: dict[int, dict[str, float]],
+    *, lead_time_h: float | None = None,
+) -> dict[int, tuple[PrecursorSignal, ...]]:
+    """**Wires the cyber anomaly detector into a real tick loop** (S7 fix round 1, item 9) without
+    editing `engine/stepper.py` (out of this worker's write scope, docs/briefs/S7-lumen-ml.md):
+    `Stepper.risk_signals_by_tick` is a plain `dict[int, tuple[PrecursorSignal, ...]]` field the
+    scenario-building code assigns before `Stepper.run()` -- `Stepper._risk_scores` just reads
+    `self.risk_signals_by_tick.get(tick, ())` every tick unchanged. This function takes that same
+    dict plus a `{tick: telemetry_features}` feed, and returns a **new** dict with each tick's
+    `security_cyber_indicator` entry replaced (or added) by `cyber_signal_from_telemetry`'s live
+    score -- every other signal in the timeline (weather, grid, ...) passes through untouched. A
+    caller wires a real run with:
+        `stepper.risk_signals_by_tick = inject_cyber_signals(stepper.risk_signals_by_tick, telemetry_by_tick)`
+    before `stepper.run(...)`. `sim/tests/test_ml_cyber_wiring.py` exercises the full path: an
+    injected-attack telemetry window raises `security_cyber_indicator`'s severity through
+    `RiskStateMachine.step`, not just `anomaly.score` in isolation.
+    """
+    updated = dict(risk_signals_by_tick)
+    for tick, features in telemetry_by_tick.items():
+        cyber_signal = cyber_signal_from_telemetry(features, lead_time_h=lead_time_h)
+        other_signals = tuple(s for s in updated.get(tick, ()) if s.id != cyber_signal.id)
+        updated[tick] = (*other_signals, cyber_signal)
+    return updated

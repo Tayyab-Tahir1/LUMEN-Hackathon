@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from lumen_sim.api import routes_agent, routes_compare, routes_misc, routes_runs, ws
+from lumen_sim.api import routes_agent, routes_citizen, routes_compare, routes_misc, routes_runs, ws
 
 
 @asynccontextmanager
@@ -50,6 +50,7 @@ app.include_router(routes_runs.router)
 app.include_router(routes_compare.router)
 app.include_router(routes_misc.router)
 app.include_router(routes_agent.router)
+app.include_router(routes_citizen.router)
 app.include_router(ws.router)
 
 
