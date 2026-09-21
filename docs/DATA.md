@@ -457,3 +457,192 @@ This overwrites `sim/data/tallinn/{sites.geojson,districts.geojson,cells.geojson
 and (unless `--from-cache`) the raw cache under `sim/data/cache/tallinn/`. Commit the changed
 snapshot files only (the cache directory is git-ignored). `lumen_sim.data.loaders.load_city
 ("tallinn")` reads only the committed snapshot and never touches the network.
+
+## S8 city-pack generalisation (Helsinki, Valencia)
+
+Tallinn's pipeline above is hardcoded per city (`overpass.py`'s `CITY_BBOXES`/`CITY_UTM_EPSG`/
+`DISTRICT_NAME_SUFFIX`/`TARGET_CITY_POPULATION` dicts, and its district/POI query is a bbox plus a
+name-suffix filter, `"linnaosa"`, that only Tallinn has). `sim/lumen_sim/citypack/` (new in S8)
+reuses every low-level function (`osm_fetch`, `osm_parse`, `partition`, `snapshot_io.write_snapshot`,
+the `domain` models) but takes bbox/EPSG/admin-level/population as arguments instead, via
+`python sim/scripts/init_city.py <city_id>` (docs/INTEGRATION.md; per-city defaults for Helsinki
+and Valencia live in `citypack/registry.py`). `overpass.py`/`overpass.build_snapshot` itself is not
+edited -- its dicts are exactly what `citypack.build.build_city_pack`'s arguments replace.
+
+**Geographic, not name-based, district/POI scoping.** A city without a common district-name suffix
+needs a different way to keep a bbox query from also returning a neighbouring municipality's own
+districts. The first version of `citypack.queries` used `area["name"="<city>"]` -- which silently
+unioned in *every* administrative area on the planet also named that (Valencia's initial live fetch
+returned 59 POIs, all outside Spain: a fuel station and schools in Ecuador and Venezuela, latitude
+range -0.98 to 40.67). The fix, `is_in(bbox_centre_lat, bbox_centre_lon)->.a; area.a[admin_level=
+municipality_level]->.city;`, finds the actual administrative area containing a real point instead
+of matching text, so it cannot collide with a same-named place elsewhere. If the resulting
+area-scoped district query returns zero relations (e.g. the municipality boundary is tagged at an
+unexpected `admin_level`), `build_city_pack` retries once with a plain bbox query (no municipality
+filter at all) and records a warning in the run report -- this is what actually produced Valencia's
+19 districts (its municipality boundary did not resolve at `admin_level=8` the way Helsinki's did).
+
+**Helsinki** (live fetch, 2026-09-20): bbox `(24.78, 60.13, 25.25, 60.30)`, EPSG:32635 (UTM 35N,
+same zone Tallinn uses), `admin_level=9`. Returned **8** districts -- matching Helsinki's 7-8
+*suurpiiri* (major district) grouping, not the finer 34-*peruspiiri* sub-district level; a coarser
+but still real administrative partition, comparable in count to Tallinn's 8 *linnaosa*. 406 cells,
+1,357 sites (134 T0, 101 T0D, 208 chargers), population 674,997 (target 675,000), 1.0 MB, one graph
+component, no warnings.
+
+**Valencia** (live fetch, 2026-09-20): bbox `(-0.42, 39.40, -0.28, 39.53)`, EPSG:32630 (UTM 30N --
+Valencia sits just west of the 0 deg meridian, a different zone from Tallinn/Helsinki), `admin_level=9`
+via the bbox-fallback path above. Returned **19** districts, matching Valencia's real *distrito*
+count exactly. 133 cells, 1,004 sites (54 T0, 46 T0D, 12 chargers), population 795,318 (target
+800,000). 868 KB.
+
+**Buildings bbox shrink and the 4-tile re-fetch (fix round 1 item 7).** Valencia's residential
+buildings query is heavy enough that every Overpass mirror rejected the full bbox and
+`fetch_buildings_with_fallback` fell back to its built-in smaller centred bbox (`(-0.392, 39.426,
+-0.308, 39.504)`, `BBOX_FALLBACK_FACTOR=0.6`) -- population calibration then only ever saw buildings
+inside that smaller area, leaving 70 of 133 cells at `population_estimate=0` (most of the city, by
+area, sits outside it). `citypack.build._fetch_buildings_tiled` (new) detects this (`buildings_bbox_
+used != bbox`) and re-fetches as 4 quartered sub-bboxes instead, each independently retried through
+`fetch_buildings_with_fallback` -- Overpass mirrors that reject one large query often accept four
+smaller ones covering the same area. This is done in `citypack`, not by editing `osm_fetch.py`'s
+shared fallback function. Re-running Valencia this way brought zero-population cells down from 70 to
+**44 of 133**: three tiles fetched cleanly, but the fourth (Valencia's dense historic centre) still
+had every mirror reject even the quartered bbox and fell back to its own smaller sub-bbox, so
+coverage there is still partial. `build_city_pack` now also warns generically whenever >20% of a
+city's cells end up at `population_estimate=0` (`citypack/build.py`'s zero-population check), so this
+shows up in the run report regardless of which fetch path produced it -- a genuine data-quality
+finding for a Valencia pilot to revisit with a finer tile split or a paid Overpass endpoint, not
+something silently averaged away here.
+
+**Feeder graph has 3 components, not 1** -- unlike Tallinn's documented 2 (mainland + Aegna island),
+this has not been visually confirmed as genuine geographic separation vs. a gap in the OSM cell
+grid; `build_city_pack` now warns on any city with more than one graph component
+(`"feeder graph not fully connected: N components"`) specifically so this is visible in the run
+report rather than silently shipped, and it is not fixed further here -- a real finding for a
+Valencia pilot to investigate, not a bug in this pipeline.
+
+Both packs pass a 16-tick smoke run (`sim/tests/test_citypack_helsinki.py`,
+`test_citypack_valencia.py`): Helsinki under the generic `tallinn_coldsnap` builder (its cold-snap
+logic takes any `City` and derives every hazard/restoration detail from that city's own
+districts/cells -- the name predates S8, the function does not), Valencia under the already-generic
+`valencia_blackout` preset (`scenarios/library.py`, written before this brief and reused unchanged),
+both under the rule-based `HeuristicFallback` controller.
+
+**MILP solve time by city (fix round 1 Phase B closer #2).** `lumen_milp`'s full-horizon solve time
+scales with cell count x tick count, not just tick count -- a bigger city pack costs more per tick,
+not only more ticks. Measured once, end to end through the real API (`POST /runs`, no `max_ticks`
+cap), on this session's machine:
+
+| City | Cells | Ticks (full horizon) | Wall time | Per tick |
+|---|---|---|---|---|
+| Helsinki (`tallinn_coldsnap`) | 406 | 288 (72 h) | 456.6 s | ~1.6 s |
+| Valencia (`valencia_blackout`) | 133 | 64 (16 h) | 52.7 s | ~0.8 s |
+
+Helsinki's per-tick cost is roughly double Valencia's, tracking its ~3x cell count sub-linearly
+(`MilpController`'s coarse-tick-span rolling horizon and HiGHS's own scaling are both sub-linear in
+practice, not the 3x a naive per-cell-variable count would suggest). **The lever if a city's pack
+solves too slowly**: `data.partition.grid_partition`'s `grid_size_m` parameter (module default
+`GRID_SIZE_M = 1500.0` metres) directly trades cell count for solve time -- a coarser grid produces
+fewer, larger cells and therefore fewer MILP decision variables per tick. It is not currently
+threaded through `citypack.build_city_pack`/`init_city.py`'s CLI (both use the module default
+unconditionally); exposing it as a `--grid-size-m` flag would be the natural next step if a future
+city pack turns out too large to solve in reasonable time. Not applied or tuned here -- Helsinki and
+Valencia both solve within the couple-of-minutes-per-scenario range a live demo can tolerate, so
+there is no live problem to fix, only a documented lever for when there is one.
+
+## S8 pilot round 3: per-city climate/energy-system profile, cooling response, scenario applicability
+
+Triggered directly by Tayyab (20 Sep): "cold snap is not true for Valencia; the situations should
+be according to the city." Every preset was previously offered for every city regardless of climate
+(docs/briefs/S8-pilot-scenarios.md). Tallinn's own numbers are unchanged throughout this section.
+
+**Per-city climate/energy-system profile** (`city.json`'s `climate`/`energy_system` keys, patched by
+`citypack.build._patch_city_meta`; `citypack.registry.CityConfig.climate`/`.energy_system` for
+Helsinki/Valencia, a one-off script for Tallinn's own committed pack):
+
+- **Tallinn**: `design_cold_c=-25` matches the existing `tallinn_coldsnap` preset unchanged (no new
+  source, by design). `design_hot_c=28` is a documented assumption (a moderate summer design day;
+  Tallinn's all-time recorded high is higher, ~34-35 C per EMHI, but that is an extreme record, not
+  a repeated design condition). `district_heating_share=0.90`/`electric_heating_share=0.15`/
+  cooling-penetration figures match the pre-existing `synth_loads.py` constants exactly, just now
+  also surfaced on `city.json`. Koppen Dfb (warm-summer humid continental) is standard reference
+  knowledge.
+- **Helsinki**: `design_cold_c=-26` from the Finnish National Building Code (RakMK/D3) regional
+  winter design outdoor temperature commonly published for the Helsinki/southern-coastal zone (-26
+  to -29 C across editions/sources) -- this round could not pin an exact current-edition figure to
+  one primary document, so -26 C (the brief's own example anchor) is used with this caveat.
+  `design_hot_c=30` is a documented assumption, set below the FMI/media-reported all-time
+  Helsinki-area record of ~33.7 C (Kaisaniemi, Jul 2021). `district_heating_share=0.90` is sourced:
+  Helen (Helsinki's city-owned heat utility) publishes district heating covering "more than 90
+  percent" of the city's heating (helen.fi). `electric_heating_share`/cooling-penetration figures
+  are documented assumptions consistent with that district-heat-dominant, low-AC Nordic profile.
+  Interconnectors: Fenno-Skan (Finland-Sweden HVDC) and EstLink (Finland-Estonia HVDC) are Fingrid's
+  real public interconnector names.
+- **Valencia**: `design_cold_c=2` is a documented assumption (AEMET climate normals put the January
+  mean minimum around 6-7 C; 2 C represents a rare cold snap, not a typical winter night).
+  `design_hot_c=42` is set just below the verified AEMET all-time Valencia-Airport record of **46.8
+  C on 10 Aug 2023** (surpassing the prior 43.4 C record of 6 Jul 1986 by 3.4 C) -- the record itself
+  anchors the `heatwave` preset's narrative directly (`scenarios/library_climate.py`), not
+  `design_hot_c`. `district_heating_share=0.0`: Spain's Mediterranean coast has essentially no
+  district heating network (standard reference knowledge). `electric_heating_share=0.55` and
+  cooling-penetration figures are documented assumptions (no authoritative Valencia-city-level split
+  was found this round; IDAE/Statistics Spain publish national, not city-level, figures) consistent
+  with a mild-winter, high-AC Mediterranean profile. Koppen Csa (hot-summer Mediterranean) is
+  standard reference knowledge. Interconnector: INELFE (France-Spain HVDC) is the real name.
+
+**Per-city heating shares** (`synth_loads.ELEC_HEAT_SHARE_BY_CITY`): Helsinki's per-kind shares are
+set slightly below Tallinn's (both district-heat-dominant Nordic networks, matching Helen's >90%
+figure above); Valencia's are set much higher (0.20-0.55 depending on kind) since there is
+essentially no district heating to draw the electric share down, consistent with the
+`district_heating_share=0.0` figure above -- no authoritative Valencia-city-level split was found,
+so these are documented assumptions, not sourced measurements, distinct from the Helsinki row.
+**EV hot-derate**: skipped. `synth_fleet.cold_weather_capacity_factor` has a sourced-in-spirit,
+documented cold-derate curve; no comparably defensible EV-usable-capacity-in-heat curve was found
+this round (real effects exist -- DC fast-charging throttling above ~35-40 C, battery thermal
+management overhead -- but not as a single citable derate-vs-temperature figure), so this is left
+undone rather than guessed at, per the brief's explicit "skip and say so."
+
+**Cooling-demand sanity check** (`synth_loads.cooling_multiplier`/`K_COOL_BY_KIND`): Spain's
+national electricity demand rose ~14% comparing a Tuesday before vs. during the Jul 2025 heatwave
+(Ember/AleaSoft analysis of REE data: "Heat and power: impacts of the 2025 heatwave in Europe",
+ember-energy.org; AleaSoft's own heatwave-demand analysis, aleasoft.com); air conditioning has been
+estimated at roughly a third of Madrid's summer peak electrical load (an older, Madrid-specific
+study, reported via ScienceDaily). No separate Valencia-city ratio is published. `K_COOL_BY_KIND`
+is calibrated so a single fully-air-conditioned Valencia hospital's demand at 40 C vs. 22 C lands
+at ~1.32x -- above the national blended-consumption 14% figure (a single AC-heavy building is
+expected to swing harder than an all-consumption-types national average), not equal to either
+sourced figure (`test_valencia_heatwave_demand_ratio_is_within_sanity_bounds`).
+
+**Scenario applicability thresholds** (`scenarios.applicability`, judgement calls, not physical
+constants): `COLD_CLIMATE_DESIGN_C=-10` (Tallinn -25/Helsinki -26 pass, Valencia +2 does not);
+`HOT_CLIMATE_DESIGN_C=38` (Valencia 42 passes, Tallinn 28/Helsinki 30 do not); an interconnector-
+specific preset (`estlink_import_cap`) stays Tallinn-only rather than generalising its precisely-
+sourced 2024-12-25 EstLink 2 figure to cities with no equivalent sourced event; `storm_multiday` is
+excluded for Valencia in favour of the DANA-flood pattern (different failure mode for a
+Mediterranean city with no Baltic-style multi-day wind-storm history); `dana_flood` is excluded
+everywhere but Valencia (its geography anchor, the Poyo ravine/Turia riverbed catchment, has no
+equivalent elsewhere in this twin).
+
+**`heatwave`/`dana_flood` presets** (`scenarios/library_climate.py`): `heatwave`'s anchor is the
+verified AEMET Valencia-Airport 46.8 C record above. `dana_flood` is anchored to Valencia's 29 Oct
+2024 DANA (Depresion Aislada en Niveles Altos) flash flood, verified this round: 300mm+ rain in 4h
+in parts of the province (Chiva ~500mm in 8h; therealnews.com, Guy Carpenter post-event report,
+Wikipedia "2024 Spanish floods"/"Paiporta"); the Rambla del Poyo (Poyo ravine) overflowed south of
+Valencia city, flooding Paiporta and neighbouring municipalities (222 deaths province-wide, ~60 in
+Paiporta alone). Grid impact -- **secondary reporting, not the primary Iberdrola/i-DE source
+itself** (this round read the figures off transformer-magazine.com's summary of the press release,
+not the release directly, so treat the numbers below as indicative, not verified-primary): 7
+substations needed emergency work, ~180,000 customers affected, restored within 72h short-term
+(longer-term: ~20 substations refurbished, 108,000+ smart meters, ~2bn EUR planned regional
+investment through 2031 -- not modelled here, the preset is the acute event only). No cell carries
+elevation data in this domain model (`domain.cells.Cell` has no elevation field, and no DEM/flood-
+extent layer is fetched by the OSM pipeline), so the brief's "pick flooded cells from elevation if
+available, otherwise from proximity to the ... Poyo ravine" uses the documented fallback: the
+southernmost 30% of the city's cells by centroid latitude stand in for the flood-prone area -- a
+deterministic proxy, not a hydrological model, the same convention `lviv_strike`/`cyber_scada`
+already use to proxy a physical hazard this domain model cannot represent directly.
+
+**`interconnector_loss` preset**: generalises `estlink_import_cap` (which stays as-is, the
+Tallinn-specific 2024-12-25 EstLink 2 instance) to any city with a documented interconnector. No
+other city's real retained-capacity fraction after a real interconnector fault was sourced this
+round, so every city uses EstLink 2's real post-trip figure (~35.2%) as an explicitly-labelled
+generalisation, not a separately-sourced number for Fenno-Skan/EstLink-Finnish-side/INELFE.

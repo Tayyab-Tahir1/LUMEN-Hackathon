@@ -17,6 +17,13 @@ web/playwright-report/
 web/test-results/
 # data caches (snapshots that ARE shipped live in sim/data and are committed explicitly)
 sim/data/cache/
+# S8 bug fix (Opus review HIGH #3): POST /live/refresh writes real Elering/Open-Meteo fetches here,
+# never to the committed sim/data/live/ snapshots -- a live fetch during a demo must never clobber
+# the offline fallback the rest of the demo depends on (data.elering/data.weather read
+# runtime-then-committed, see their module docstrings).
+sim/data/live/runtime/
+# bring-your-data overlays (per-deployment, written by the CSV import endpoints, not baseline data)
+sim/data/*/overlay/
 # S7 ML training data (regenerate via sim/scripts/ml_generate_*.py + docs/ML.md's retrain steps)
 sim/data/ml/
 # os

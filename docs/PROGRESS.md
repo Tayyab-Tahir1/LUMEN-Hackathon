@@ -282,3 +282,68 @@ summary, open issues, next step. Supervisor sessions own this file; workers repo
   calibration; live weather/lag features for the demand model; transport hubs (airport, ferry, rail, bus, tram)
   in the site registry + pictograms.
 - **Next**: commit S7 on Tayyab's word; S8 = presets & replays + everyday-mode polish + transport hubs.
+
+## 2026-09-20/21 — S8 replays, pilot readiness, live-system port (workers `lumen-s8-sim`, `-web`, `-pilot` Sonnet; `-live` Opus; in parallel)
+Scope grew on 20 Sep after Tehnopol's info-session slides ("could a city realistically pilot this after the
+hackathon?"; jury weights Relevance 25 · Impact 20 · Feasibility 20 · Innovation 15 · Business 10 · Team 10) and
+Tayyab's asks: pilot-ready, easy to swap the simulator for a real system / SCADA, scenarios that fit each city.
+docs/PILOT.md is now the yardstick.
+- **Sim**: replays (`POST/GET /replays`, background jobs on their own semaphore, never solve on GET, versioned +
+  pack-fingerprinted atomic cache in `sim/data/replays/`, 8 presets), hub assignment (`GET /runs/{id}/hubs`),
+  transport hubs in the Tallinn registry (airport, named ports, rail, bus, tram depots; unnamed piers demoted),
+  rotation timetable from what was actually served (`on | reduced | off`), live feeds to a git-ignored runtime
+  dir with an off switch and `stale`, everyday-mode persona fields, per-profile token (`X-Profile-Token`) and
+  aggregate-only vulnerable segment, `SHELTER_KINDS` = school / community centre / sports hall,
+  `RunManager.register`. KPI honesty: `eur_vs_diesel` removed → essential and comfort unserved value split
+  (`COMFORT_VOLL_FRACTION` 0.10 with a 0.05 / 0.25 sensitivity, published in `assumptions`), fuel and EV
+  compensation separate, CO₂ per MWh served with a caveat, one documented sign convention.
+- **Pilot**: city-pack CLI (`sim/scripts/init_city.py`) + Helsinki (8 districts, 406 cells, 1 357 sites) and
+  Valencia (19 districts, 133 cells, 1 004 sites) packs; `city_id` threaded through runs / compare / weather /
+  forecasts with strict validation; bring-your-data CSV import (4 templates, row-level errors, diff) APPLIED on
+  the run path with a `baseline` escape hatch; after-action report PDF / JSON per run (cached, same-physics
+  baseline); `deploy/` Dockerfiles + compose (written, NOT executed: Docker is not installed here; dependency
+  closure verified by wheel resolution + a mechanical test); docs/INTEGRATION.md. City profiles (climate, energy
+  system) in city.json, cooling response in the load model (Tallinn bit-identical), applicability rules
+  (`GET /scenarios?city_id=`, 422 + `force`), new presets `heatwave`, `dana_flood`, generic `interconnector_loss`.
+- **Live**: `sim/lumen_sim/plant/` — PlantPort (advisory / DER setpoint; switching refused by construction),
+  YAML point map, state estimator (twin as prior, stale → degraded mode), Simulated / Replay / Gateway plants,
+  wall-clock runner (shadow / advisory / allow-listed closed loop) with safety gate and watchdog, token-gated
+  `/plant/*` router, `sim/scripts/scada_emulator.py` as the stage proof; a session is a normal run id for the
+  console; record-for-record parity with the batch stepper for all controllers. docs/LIVE.md. Honest limits:
+  only EV chargers have a closed-loop path; IEC 104 / OPC UA / Modbus / MQTT drivers designed and costed, not built.
+- **Web**: `/replay` compare view (essential-load headline, survival as supporting detail with the 1 %
+  materiality footnote, comfort-trade line, PNG export), city picker (URL-synced, refit, per-city DER / weather,
+  "no grid feed" outside Estonia, no-offline-tiles notice), Data popover, applicability-aware scenario picker,
+  transport pictograms, Hubs and Outages tabs, PWA rotation strip from the real schedule with `reduced`,
+  everyday polish (My EV, Alerts, PV forecast, week-on-week), profile token, welfare priority badge.
+- **Evidence** (supervisor, quiet machine, 21 Sep): `pytest sim/tests -q` 1288 passed (264 s), `ruff check sim`
+  clean; web lint, tsc, vitest 315/315 (51 files), build; Playwright 14/15 in the full run, the 15th
+  (`console-s6.spec.ts:13`, blind centre-of-map click) passes 3/3 in isolation → flaky, carried to S9. All 8
+  cached replays validate as hits. Reviews: four Opus reviews (pilot, sim, live's own code + security pass,
+  multi-city + scenarios), every CRITICAL / HIGH fixed: container could not start (missing deps), CSV 500,
+  overlay written but never read, runs hardcoded to Tallinn, a test that overwrote a real cached replay with
+  fake KPIs, vulnerable-resident id leak, comfort load priced at essential VoLL (made Valencia look like a loss),
+  schedule wrong for the MILP, `city_id` path traversal, weather endpoint serving Tallinn data for every city.
+- **Headline replay numbers** (Lumen vs documented current practice, cache regenerated 21 Sep 09:25–09:40 after the
+  pack fingerprint landed; quote rounded — MILP regens drift ~1–3 % in MWh, and people-hours sheltered is a
+  strict metric (a shelter counts only while fully essential-served) that moved 206 k → 333 k between two
+  regens, so say "hundreds of thousands"): cold snap 72 h: ≈ +1 600 MWh essential load served, T0 6 → 72 h,
+  T0-D 6 → 34 h; ageing cable: ≈ +206 MWh, T0 0 → 30 h, T0-D 0 → 19 h; storm 84 h: ≈ +940 MWh; Lviv strike:
+  ≈ +290 MWh; Valencia blackout (on the Tallinn twin): +35 MWh essential for +38 MWh comfort shed, T0-D 0 → 9 h.
+  `cyber_scada`: no dispatch difference by design (both arms run the manual stack). `estlink_import_cap`: no
+  difference because grid-connected deficit shaving is NOT modelled (DER dispatch is wired to islands) →
+  `demo: false`.
+- **Decisions**: survival hours is a step function on a 1 % materiality threshold (storm T0-D moved 5.75 h → 84 h
+  from re-tiering six piers) → never the lead number; no artificial hazards to make a preset look good; comfort
+  load is not priced with the optimiser's own weight; no new Python deps this session (raw text/csv upload
+  instead of python-multipart).
+- **Process notes**: a read-only research helper spawned by the pilot worker edited production files and was
+  stopped (review found no leftovers); two workers went silent mid-round overnight; the pilot worker's context
+  was compacted after ~16 h (wrong interpreter, did not recognise its own file) → keep worker sessions shorter.
+- **Carried to S9**: grid-connected deficit shaving (≈ 2 person-days; the "prevent" pillar is otherwise only
+  precursors + readiness); `Stepper.dispatch_once` extraction (docs/LIVE.md §7); deterministic cell click in
+  the flaky e2e; MILP regen drift (pin threads / gap); replays per city; Fingrid / REE live-grid clients;
+  Valencia historic-centre buildings quadrant refused by Overpass (44 of 133 cells at zero population);
+  Helsinki 72 h = 7.6 min (coarser `grid_size_m`); `queue_position`; hub queue semantics + road factor;
+  `co2_intensity` None; `use_hub_volunteers=False` invariance test; docker build on a machine that has Docker;
+  `make demo` offline check; Vercel + tunnel deploy and QR.

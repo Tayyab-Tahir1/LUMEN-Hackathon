@@ -255,6 +255,30 @@ scenario construction (`scenarios/base.tallinn_coldsnap`, T0-D/T0 districts firs
 
 `ScenarioResult.to_dict()` returns a JSON-safe dict (enum keys become strings).
 
+## S8 additions
+
+Two small engine-layer modules added for S8 (docs/API.md has the full REST shapes; this is just
+where the logic lives):
+
+- **`engine/rotation_schedule.py`**: `group_schedule_blocks(ticks, cell_ids)` compresses a run's
+  per-tick `TickRecord.forced_off_cell_ids` into contiguous on/off blocks for one hashed cell-group
+  (majority rule: a tick counts as "off" for the group once more than half its cells are forced
+  off, `MAJORITY_OFF_THRESHOLD = 0.5`). Pure function over already-computed ticks — no new engine
+  state, no `Stepper` changes; `GET /runs/{id}/schedule?group=` is the only caller.
+- **`engine/hub_assignment.py`**: `resilience_hubs(city)`, `synthetic_volunteer_pool(city)`, and
+  `assign_hubs(hubs, volunteers, powered_hub_ids)` — a greedy nearest-by-haversine-distance
+  assignment of volunteer EVs to V2G-capable resilience hubs (T1 `shelter` + T0-D
+  `resilience_centre` sites), independent of `Stepper`/`EVCluster` dispatch. `extra_hub_ev_clusters
+  (city)` packages the synthetic volunteer pool as additional `EVCluster`s for
+  `optim.controller.MilpController.use_hub_volunteers` (default off) to add to its own fleet — the
+  only point where this module's output reaches the solver, and only when a caller opts in.
+
+Replay computation itself (`api.replay_compute`, `api.replays`) intentionally lives in `api/`, not
+`engine/` — it depends on `api.registry`/`api.runs`, and the engine layer must not import the API
+layer back (see `engine/records.py`'s module docstring). It calls `Stepper.run` exactly the way
+`api.runs.build_stepper`/`wrap_for_risk` already do; nothing about the engine itself changed for
+replays.
+
 ## Known simplifications
 
 - Genset fuel burn at a multi-genset cell is split pro rata to offer, not a real per-asset dispatch.
@@ -271,3 +295,26 @@ scenario construction (`scenarios/base.tallinn_coldsnap`, T0-D/T0 districts firs
   from the asset register. V2H serves the cell's residential load as one aggregate, not per house.
 - In coordinated mode, a tier-exempt cut's T3/T4 draw on any DER in their own cell rather than on
   specific sites (cell-local, not island-wide).
+- **DER dispatch requires a de-energised island (S8, Opus review decision, `estlink_import_cap`
+  investigation).** Every genset/battery/V2G activation in this engine is scoped relative to an
+  `engine.islands.compute_islands` island -- there is no path for the MILP or any baseline
+  controller to dispatch DER against a pure city-wide import-cap deficit where every cell stays
+  energised (no hazard event ever fires, so no island ever forms). Confirmed directly: for
+  `estlink_import_cap` (real anchor: Estlink 2 trip, 25 Dec 2024, import capacity down to ~35%, no
+  cell ever lost grid), both the `lumen_milp` and `tallinn_line_rotation` arms show
+  `genset_fuel_kwh_used == 0.0` and `MilpController.fallback_count == 0/192` (ruling out solver
+  timeout as the explanation) -- the MILP has genuine 43.3 MW of genset capacity available against
+  a ~422 MW deficit and never touches it, because there is no island to attach it to. The result:
+  Lumen makes the same rotation-shed decisions current practice does for this preset (`GET
+  /replays/estlink_import_cap` reports `demo: false` with a `limitation` string rather than
+  presenting this as a normal Lumen-vs-baseline comparison).
+  **Fix (possible S9 scope):** a new "grid-connected DER dispatch" mode, activated when the
+  city-wide import cap itself is exceeded (independent of any island existing) rather than only
+  when a cell is de-energised -- gensets/batteries would offer into the shortfall the same way they
+  offer into an island's local deficit today, with the MILP/rotation baseline choosing which cells'
+  shed is backfilled by that capacity. Rough effort estimate: a full day for a first-cut MILP
+  formulation change (new constraint/variable coupling DER offer to city-wide deficit rather than
+  island membership) plus baseline-controller wiring, another half-day for the equivalent
+  `engine/islands.py`-adjacent bookkeeping so `TickRecord`/KPIs still attribute the served energy
+  correctly, and a half-day for scenario/replay regression coverage -- roughly 2 person-days total,
+  not a one-line fix.
