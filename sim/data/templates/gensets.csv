@@ -1,0 +1,3 @@
+id,site_id,kw,fuel_hours,min_load_frac
+,osm-way-26856083,900,48,0.3
+,osm-node-853229191,150,72,0.2

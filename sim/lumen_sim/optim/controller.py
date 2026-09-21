@@ -23,6 +23,7 @@ from lumen_sim.domain import PV, Battery, City, EVCluster, Genset, Tier
 from lumen_sim.engine.baselines import Controller
 from lumen_sim.engine.clock import TICK_HOURS, TICK_MINUTES, TICKS_PER_HOUR
 from lumen_sim.engine.der_dynamics import v2g_pool_capacity_kwh
+from lumen_sim.engine.hub_assignment import extra_hub_ev_clusters
 from lumen_sim.engine.state import Actions, ForecastWindow, SimState
 from lumen_sim.ml import forecast as ml_forecast
 from lumen_sim.ml import loader as ml_loader
@@ -90,6 +91,11 @@ class MilpController:
     # round 2 item 1) flips it on for a run's `MilpController` when the process has
     # `LUMEN_ML_FORECAST=1` set, for a demo run that specifically wants to show the ML track live.
     use_ml_forecast: bool = False
+    # S8 (docs/API.md "Mobile hub assignment"): opt-in gate for the mobile-hub-volunteer MILP hook
+    # -- off by default until a regression run shows it doesn't change any committed KPI.
+    # `scenarios/assets.py.build_milp_controller` leaves this off; nothing flips it on today (a
+    # future demo/API opt-in, mirroring `use_ml_forecast`'s `LUMEN_ML_FORECAST` pattern).
+    use_hub_volunteers: bool = False
     # Native tick at which the grid is forecast to return (an operator's ETR). When the outage runs
     # past the horizon, each window may burn only its pro-rata share of the remaining fuel (M5).
     restoration_tick: int | None = None
@@ -97,6 +103,10 @@ class MilpController:
     search_seconds: list[float] = field(default_factory=list)
     fallback_count: int = 0
     _warm_start: dict[str, float] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.use_hub_volunteers:
+            self.ev_clusters = self.ev_clusters + extra_hub_ev_clusters(self.city)
 
     # --- Controller protocol -------------------------------------------------------------------
 

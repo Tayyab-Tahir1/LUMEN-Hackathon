@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from lumen_sim.data import weather as weather_module
 from lumen_sim.data.weather import (
     WeatherSnapshot,
     WeatherSnapshotError,
@@ -17,6 +18,12 @@ from lumen_sim.data.weather import (
 )
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "weather_raw.json").read_text())
+
+
+class _FakeCity:
+    def __init__(self, city_id: str) -> None:
+        self.id = city_id
+        self.bbox = (24.55, 59.35, 24.95, 59.50)
 
 # min_lon, min_lat, max_lon, max_lat -- City.bbox's convention (lumen_sim/data/overpass.py)
 TALLINN_BBOX = (24.55, 59.35, 24.95, 59.50)
@@ -77,3 +84,46 @@ def test_fetch_raises_typed_error_when_snapshot_missing(tmp_path):
     missing_path = tmp_path / "does_not_exist.json"
     with pytest.raises(WeatherSnapshotError):
         fetch(city=None, path=missing_path)
+
+
+def test_live_fetch_never_overwrites_the_committed_snapshot(monkeypatch, tmp_path):
+    # S8 bug fix (Opus review HIGH #3): mirrors data.elering's fix -- `live=True` must write only
+    # to the runtime path, never the committed snapshot a demo falls back to.
+    city = _FakeCity("tallinn")
+    committed_path = tmp_path / "weather_snapshot.json"
+    runtime_dir = tmp_path / "runtime"
+    committed = WeatherSnapshot(fetched_at=datetime.now(UTC), points=parse_open_meteo_response(FIXTURE))
+    committed_path.write_text(committed.model_dump_json())
+    monkeypatch.setattr(weather_module, "SNAPSHOT_PATH", committed_path)
+    monkeypatch.setattr(weather_module, "RUNTIME_DIR", runtime_dir)
+
+    live_fetched_at = datetime(2030, 1, 1, tzinfo=UTC)
+
+    def _fake_fetch_live_and_write(city, grid_n, path):
+        snapshot = committed.model_copy(update={"fetched_at": live_fetched_at})
+        weather_module._write_snapshot(snapshot, path)
+        return snapshot
+
+    monkeypatch.setattr(weather_module, "_fetch_live_and_write", _fake_fetch_live_and_write)
+
+    result = fetch(city, live=True)
+
+    assert result.fetched_at == live_fetched_at
+    assert json.loads(committed_path.read_text())["fetched_at"] != live_fetched_at.isoformat()
+    runtime_path = runtime_dir / "weather_snapshot.json"
+    assert runtime_path.exists()
+
+    reloaded = fetch(city, live=False)
+    assert reloaded.fetched_at == live_fetched_at
+
+
+def test_fetch_falls_back_to_committed_when_no_runtime_snapshot_exists(monkeypatch, tmp_path):
+    city = _FakeCity("tallinn")
+    committed_path = tmp_path / "weather_snapshot.json"
+    committed = WeatherSnapshot(fetched_at=datetime.now(UTC), points=parse_open_meteo_response(FIXTURE))
+    committed_path.write_text(committed.model_dump_json())
+    monkeypatch.setattr(weather_module, "SNAPSHOT_PATH", committed_path)
+    monkeypatch.setattr(weather_module, "RUNTIME_DIR", tmp_path / "runtime")  # never written
+
+    loaded = fetch(city, live=False)
+    assert len(loaded.points) == len(committed.points)

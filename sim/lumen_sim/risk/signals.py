@@ -175,6 +175,29 @@ def cyber_signal_from_telemetry(
     return make_signal("security_cyber_indicator", score(features), lead_time_h=lead_time_h)
 
 
+def inject_live_grid_signals(
+    risk_signals_by_tick: dict[int, tuple[PrecursorSignal, ...]],
+    *,
+    frequency_hz: float,
+    balance_mw: float,
+    n_ticks: int,
+) -> dict[int, tuple[PrecursorSignal, ...]]:
+    """S8 "live toggle" (docs/API.md): overrides `grid_frequency_hz`/`grid_balance_mw` for every
+    tick `0..n_ticks-1` with a **single** live Elering reading, held constant for the whole run --
+    a single live reading, not a time series (same honesty `inject_cyber_signals`'s ramp
+    documents). `import_capacity_loss_pct` is deliberately left untouched: Elering's
+    `system/with-plan` API has no cross-border import-capacity field to source it from honestly, so
+    it stays on the scripted per-scenario ramp regardless of live mode."""
+    frequency_signal = make_signal("grid_frequency_hz", abs(frequency_hz - 50.0), source="elering-live")
+    balance_signal = make_signal("grid_balance_mw", abs(balance_mw), source="elering-live")
+    live_ids = {frequency_signal.id, balance_signal.id}
+    updated = dict(risk_signals_by_tick)
+    for tick in range(n_ticks):
+        other_signals = tuple(s for s in updated.get(tick, ()) if s.id not in live_ids)
+        updated[tick] = (*other_signals, frequency_signal, balance_signal)
+    return updated
+
+
 def inject_cyber_signals(
     risk_signals_by_tick: dict[int, tuple[PrecursorSignal, ...]],
     telemetry_by_tick: dict[int, dict[str, float]],

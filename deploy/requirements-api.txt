@@ -1,0 +1,46 @@
+# Full runtime dependency set for the Lumen API, verified against manylinux_2_28/manylinux2014
+# x86_64 cp312 wheels (docs/briefs/S8-lumen-pilot.md deliverable 5's "verify the wheel set
+# installs"). `sim/pyproject.toml` only declares `openai`, `lightgbm`, `scikit-learn` -- the rest
+# of this stack (fastapi, geopandas, shapely, networkx, pandapower, highspy, ...) was installed
+# directly into the `lumen` conda env and was never added to `pyproject.toml`'s `dependencies` list
+# (see that file's own top-of-file comment). `Dockerfile.api` installs this file before `pip
+# install -e sim --no-deps`, so the image gets everything the code actually imports without
+# duplicating or overriding what `pyproject.toml` does declare.
+#
+# `highspy` is pinned to the exact version installed in the dev conda env, verified on PyPI as a
+# manylinux_2_28_x86_64/cp312 wheel -- no compiler needed in the image, and no source install of
+# HiGHS. `pyogrio` (not `fiona`/GDAL) is geopandas' vector I/O backend here, so no system GDAL
+# package is needed either.
+#
+# `pulp` (the MILP modelling frontend `optim/model.py`/`optim/solver.py` import) and `PyYAML`
+# (`lumen_sim.plant.point_map`'s config loader) were the S8 pilot fix round's finding: both are
+# imported at `lumen_sim.api.app` import time but were missing here, so the API container could
+# not start at all. `sim/tests/test_deploy_requirements.py` derives the required set mechanically
+# (imports the app, walks `sys.modules`, checks each top-level third-party name against this
+# file's full transitive dependency closure) so a future missing import like this fails a test
+# instead of only failing at container boot.
+
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+starlette==1.6.0
+anyio==4.15.1
+websockets==17.1
+pydantic==2.13.5
+
+geopandas==1.1.4
+shapely==2.1.2
+pyproj==3.8.0
+networkx==3.6.1
+pandapower==3.5.4
+highspy==1.15.1
+
+httpx==0.28.1
+matplotlib==3.11.2
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.18.1
+scikit-learn==1.9.1
+lightgbm==4.7.0
+openai==3.13.0
+pulp==3.3.2
+PyYAML==6.0.3

@@ -93,7 +93,21 @@ AGING_CABLE_REPAIR_DURATION_H = 6
 
 @dataclass(frozen=True)
 class LibraryPreset:
-    """One historical event: its `Scenario` builder plus "as happened" narrative fields."""
+    """One historical event: its `Scenario` builder plus "as happened" narrative fields.
+
+    `demo`/`limitation` (S8, Opus review decision, Lumen supervisor fable): `estlink_import_cap` is
+    the one preset with a genuine, documented Lumen architectural gap rather than a real
+    Lumen-vs-baseline comparison -- see `docs/ENGINE.md` "Known limitations". `demo=False` plus a
+    `limitation` string lets `GET /replays` and the replay narrative warn a viewer instead of
+    presenting a zero-delta result as a normal win.
+
+    `proxy` (S8, Opus review MEDIUM #10): `chp_loss` runs the exact same scenario as
+    `tallinn_coldsnap` (`build=chp_loss` returns `tallinn_coldsnap(city)` unchanged) -- there is no
+    CHP asset in the domain model yet, so only the narrative framing differs, not the underlying
+    numbers. `proxy=True` says so explicitly rather than letting a viewer discover two presets are
+    byte-identical on their own. Building a real compounding CHP effect is future work, not done
+    here (documented as out of scope for this fix, not silently deferred).
+    """
 
     id: str
     event_name: str
@@ -102,6 +116,9 @@ class LibraryPreset:
     as_happened_summary: str
     current_practice_baseline: str
     build: Callable[[City], Scenario]
+    demo: bool = True
+    limitation: str | None = None
+    proxy: bool = False
 
 
 def valencia_blackout(city: City) -> Scenario:
@@ -314,6 +331,16 @@ PRESETS: dict[str, LibraryPreset] = {
         ),
         current_practice_baseline="tallinn_line_rotation",
         build=estlink_import_cap,
+        demo=False,
+        limitation=(
+            "Lumen's DER dispatch (gensets/batteries/V2G) is only activated relative to a "
+            "de-energised island (engine.islands.compute_islands) -- it never engages for a pure "
+            "city-wide import-cap deficit where every cell stays energised. This preset therefore "
+            "shows Lumen making the same rotation-shed decisions as current practice, not because "
+            "Lumen has nothing to offer here, but because grid-connected (non-islanded) DER "
+            "dispatch is not yet wired up. See docs/ENGINE.md 'Known limitations' for the fix and "
+            "a rough effort estimate."
+        ),
     ),
     "storm_multiday": LibraryPreset(
         id="storm_multiday",
@@ -363,6 +390,7 @@ PRESETS: dict[str, LibraryPreset] = {
         ),
         current_practice_baseline="tallinn_line_rotation",
         build=chp_loss,
+        proxy=True,
     ),
 }
 

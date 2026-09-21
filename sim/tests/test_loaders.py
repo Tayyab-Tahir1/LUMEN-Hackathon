@@ -2,7 +2,7 @@ import networkx as nx
 import pytest
 import shapely.geometry
 
-from lumen_sim.data.loaders import load_city
+from lumen_sim.data.loaders import available_city_ids, city_meta, load_city
 from lumen_sim.domain.tiers import Tier
 
 
@@ -35,6 +35,24 @@ def test_load_city_is_deterministic_across_calls():
 def test_load_city_unknown_raises():
     with pytest.raises(FileNotFoundError):
         load_city("nonexistent-city")
+
+
+def test_available_city_ids_discovers_every_committed_pack():
+    assert {"tallinn", "helsinki", "valencia"} <= set(available_city_ids())
+    # cache/ml/replays/templates have no city.json of their own -- never mistaken for a city pack
+    assert "cache" not in available_city_ids()
+    assert "ml" not in available_city_ids()
+
+
+def test_city_meta_reads_pilot_only_fields_for_non_tallinn_packs():
+    meta = city_meta("helsinki")
+    assert meta["tso"] == "Fingrid"
+    assert meta["timezone"] == "Europe/Helsinki"
+
+
+def test_city_meta_unknown_city_raises():
+    with pytest.raises(FileNotFoundError):
+        city_meta("nonexistent-city")
 
 
 def test_load_city_every_site_lies_inside_its_assigned_cell():

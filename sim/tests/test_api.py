@@ -39,7 +39,11 @@ def test_health():
 def test_list_cities():
     r = client.get("/cities")
     assert r.status_code == 200
-    assert r.json() == [{"id": "tallinn", "name": "Tallinn"}]
+    # S8 pilot fix round 1 Phase B item 13: every committed city pack, not just Tallinn --
+    # discovered from sim/data/*/city.json, so this asserts membership, not an exact list.
+    ids = {c["id"] for c in r.json()}
+    assert {"tallinn", "helsinki", "valencia"} <= ids
+    assert {"id": "tallinn", "name": "Tallinn"} in r.json()
 
 
 def test_get_city_geojson_shape():
@@ -61,6 +65,16 @@ def test_list_scenarios_includes_base_and_library_presets():
     assert r.status_code == 200
     ids = {s["id"] for s in r.json()}
     assert {"tallinn_coldsnap", "lviv_strike", "cyber_scada", "valencia_blackout"} <= ids
+
+
+def test_scenario_titles_are_city_neutral():
+    """S8 pilot fix round 1 Phase B closer #3: `title` never names a specific city, unlike
+    `event_name`/`id` -- a Helsinki mentor picking a scenario shouldn't see "Tallinn cold snap" for
+    a run about to execute entirely on the Helsinki pack."""
+    by_id = {s["id"]: s for s in client.get("/scenarios").json()}
+    for city_name in ("tallinn", "lviv", "valencia", "estonia"):
+        for scenario in by_id.values():
+            assert city_name not in scenario["title"].lower(), scenario
 
 
 def test_weather_offline_snapshot():

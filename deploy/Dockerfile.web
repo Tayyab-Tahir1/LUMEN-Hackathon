@@ -1,0 +1,52 @@
+# Lumen web (resident PWA + console) image -- standard multi-stage Next.js 16 build, no
+# `output: "standalone"` in next.config.ts (not set there, and this brief does not edit that
+# file), so the final stage ships `node_modules` rather than a pruned standalone bundle. Fine for
+# a single-city pilot deployment; a future optimisation, not required by docs/briefs/
+# S8-lumen-pilot.md deliverable 5.
+#
+# Build from the REPO ROOT (this Dockerfile COPYs `web/`, a sibling of `deploy/`):
+#   docker build -f deploy/Dockerfile.web \
+#     --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 -t lumen-web .
+#
+# `NEXT_PUBLIC_API_URL` is inlined into the client bundle at build time (Next.js convention, not
+# read at container start) -- `docker-compose.yml` passes it as a build arg for exactly that
+# reason, not as a run-time environment variable.
+#
+# Pinned by digest, not just the `22-slim` tag (fix round 1 item 10): the tag is mutable; the
+# digest below is what `22-slim` resolved to on 2026-09-20 (`docker.io/library/node`, resolved via
+# the registry HTTPS API -- no local Docker needed to read it). Bump deliberately by re-resolving.
+FROM node:22-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9 AS deps
+WORKDIR /app
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+
+FROM node:22-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9 AS build
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY web .
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+RUN npm run build
+
+FROM node:22-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/.next ./.next
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/next.config.ts ./next.config.ts
+
+# Non-root (fix round 1 item 10): `node:22-slim` already ships an unprivileged `node` user
+# (uid 1000) for exactly this -- no need to create one.
+USER node
+
+EXPOSE 3000
+
+# compose's `depends_on: condition: service_healthy` for anything that waits on this reads this;
+# no `curl` in the slim base image, so the check uses Node's own `http` module instead of adding a
+# package just for it.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "require('http').get('http://localhost:3000', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+
+CMD ["npm", "run", "start", "--", "--port", "3000"]

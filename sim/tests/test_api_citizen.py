@@ -209,6 +209,15 @@ def _profile_payload(cell_id: str) -> dict:
     }
 
 
+def _create_profile(cell_id: str, **overrides) -> tuple[str, str, dict]:
+    """POST a profile and return `(profile_id, profile_token, body)` -- the token is issued once,
+    here, per the S8 CRITICAL #2 fix (`CitizenProfileCreatedResponse`)."""
+    payload = _profile_payload(cell_id)
+    payload.update(overrides)
+    body = client.post("/citizen/profiles", json=payload).json()
+    return body["profile_id"], body["profile_token"], body
+
+
 def test_create_and_get_citizen_profile_round_trip():
     cell_id = _a_cell_id()
     created = client.post("/citizen/profiles", json=_profile_payload(cell_id))
@@ -216,11 +225,13 @@ def test_create_and_get_citizen_profile_round_trip():
     body = created.json()
     assert body["cell_id"] == cell_id
     assert body["created_at"] == body["updated_at"]
-    profile_id = body["profile_id"]
+    profile_id, token = body["profile_id"], body["profile_token"]
 
-    fetched = client.get(f"/citizen/profiles/{profile_id}")
+    fetched = client.get(f"/citizen/profiles/{profile_id}", headers={"X-Profile-Token": token})
     assert fetched.status_code == 200
-    assert fetched.json() == body
+    # GET must never re-serve the token (S8 bug fix, Opus review CRITICAL #2).
+    assert "profile_token" not in fetched.json()
+    assert fetched.json() == {k: v for k, v in body.items() if k != "profile_token"}
 
 
 def test_create_citizen_profile_unknown_cell_is_404():
@@ -242,17 +253,43 @@ def test_get_citizen_profile_unknown_is_404():
     assert client.get("/citizen/profiles/not-a-profile").status_code == 404
 
 
+def test_get_citizen_profile_without_token_is_403():
+    # S8 bug fix (Opus review CRITICAL #2): a bare, guessed/leaked profile_id must not be enough.
+    cell_id = _a_cell_id()
+    profile_id, _token, _body = _create_profile(cell_id)
+    assert client.get(f"/citizen/profiles/{profile_id}").status_code == 403
+
+
+def test_get_citizen_profile_with_wrong_token_is_403():
+    cell_id = _a_cell_id()
+    profile_id, _token, _body = _create_profile(cell_id)
+    r = client.get(f"/citizen/profiles/{profile_id}", headers={"X-Profile-Token": "wrong-token"})
+    assert r.status_code == 403
+
+
 def test_delete_citizen_profile_removes_it():
     cell_id = _a_cell_id()
-    profile_id = client.post("/citizen/profiles", json=_profile_payload(cell_id)).json()["profile_id"]
+    profile_id, token, _body = _create_profile(cell_id)
 
-    r = client.delete(f"/citizen/profiles/{profile_id}")
+    r = client.delete(f"/citizen/profiles/{profile_id}", headers={"X-Profile-Token": token})
     assert r.status_code == 204
-    assert client.get(f"/citizen/profiles/{profile_id}").status_code == 404
+    headers = {"X-Profile-Token": token}
+    assert client.get(f"/citizen/profiles/{profile_id}", headers=headers).status_code == 404
 
 
 def test_delete_citizen_profile_unknown_is_still_204():
     assert client.delete("/citizen/profiles/not-a-profile").status_code == 204
+
+
+def test_delete_citizen_profile_without_token_is_403():
+    # S8 bug fix (Opus review CRITICAL #2): unlike the "already gone" case, an EXISTING profile
+    # must not be deletable by profile_id alone.
+    cell_id = _a_cell_id()
+    profile_id, token, _body = _create_profile(cell_id)
+    assert client.delete(f"/citizen/profiles/{profile_id}").status_code == 403
+    # still present -- confirm the rejected delete was really a no-op.
+    headers = {"X-Profile-Token": token}
+    assert client.get(f"/citizen/profiles/{profile_id}", headers=headers).status_code == 200
 
 
 def test_create_citizen_profile_rejects_oversized_fields():
@@ -292,20 +329,35 @@ def test_checkin_with_unknown_profile_id_is_404():
     assert r.status_code == 404
 
 
+def test_checkin_with_profile_id_but_no_token_is_403():
+    # S8 bug fix (Opus review CRITICAL #2): a check-in carrying a real profile_id must prove
+    # ownership too -- otherwise anyone who learns a profile_id (e.g. from a shared link) could
+    # still post "need_help"/priority signals as that household without ever reading its PII.
+    cell_id = _a_cell_id()
+    profile_id, _token, _body = _create_profile(cell_id)
+    r = client.post(
+        "/citizen/checkins", json={"cell_id": cell_id, "kind": "need_help", "profile_id": profile_id},
+    )
+    assert r.status_code == 403
+
+
 def test_checkin_cannot_impersonate_a_different_cell_than_the_profile():
     city = client.get("/cities/tallinn").json()
     home_cell, other_cell = city["cells"][0]["id"], city["cells"][1]["id"]
-    profile_id = client.post("/citizen/profiles", json=_profile_payload(home_cell)).json()["profile_id"]
+    profile_id, token, _body = _create_profile(home_cell)
+    headers = {"X-Profile-Token": token}
 
     spoofed = client.post(
         "/citizen/checkins",
         json={"cell_id": other_cell, "kind": "need_help", "profile_id": profile_id},
+        headers=headers,
     )
     assert spoofed.status_code == 400
 
     honest = client.post(
         "/citizen/checkins",
         json={"cell_id": home_cell, "kind": "need_help", "profile_id": profile_id},
+        headers=headers,
     )
     assert honest.status_code == 200
 
@@ -313,13 +365,14 @@ def test_checkin_cannot_impersonate_a_different_cell_than_the_profile():
 def test_checkin_outage_with_note_may_report_a_different_cell():
     city = client.get("/cities/tallinn").json()
     home_cell, other_cell = city["cells"][0]["id"], city["cells"][1]["id"]
-    profile_id = client.post("/citizen/profiles", json=_profile_payload(home_cell)).json()["profile_id"]
+    profile_id, token, _body = _create_profile(home_cell)
 
     r = client.post(
         "/citizen/checkins",
         json={
             "cell_id": other_cell, "kind": "outage", "profile_id": profile_id, "note": "dark at work too",
         },
+        headers={"X-Profile-Token": token},
     )
     assert r.status_code == 200
 
@@ -352,3 +405,79 @@ def test_reset_endpoint_clears_state_when_enabled(monkeypatch):
 
     assert client.post("/citizen/_reset").status_code == 204
     assert len(routes_citizen._CHECKINS) == 0
+
+
+# --- S8: vulnerable segment ---------------------------------------------------
+
+
+def test_checkin_priority_false_without_profile():
+    cell_id = _a_cell_id()
+    r = client.post("/citizen/checkins", json={"cell_id": cell_id, "kind": "need_help"})
+    assert r.json()["priority"] is False
+
+
+def test_checkin_priority_true_for_medical_dependency_profile():
+    cell_id = _a_cell_id()
+    profile_id, token, _body = _create_profile(cell_id, medical_dependency=True)
+
+    r = client.post(
+        "/citizen/checkins", json={"cell_id": cell_id, "kind": "need_help", "profile_id": profile_id},
+        headers={"X-Profile-Token": token},
+    )
+    assert r.json()["priority"] is True
+
+
+def test_checkin_priority_false_for_non_medical_profile():
+    cell_id = _a_cell_id()
+    profile_id, token, _body = _create_profile(cell_id)
+
+    r = client.post(
+        "/citizen/checkins", json={"cell_id": cell_id, "kind": "need_help", "profile_id": profile_id},
+        headers={"X-Profile-Token": token},
+    )
+    assert r.json()["priority"] is False
+
+
+def test_checkin_priority_false_for_unknown_profile_on_outage_report():
+    # `kind="outage"` with a note is the one case that doesn't 404 on an unresolvable profile_id
+    # combined with a mismatched cell (see test_checkin_outage_with_note_may_report_a_different_cell);
+    # an unknown profile_id on its own still 404s, so exercise priority via a profile that does
+    # exist but check the field defaults safely when profile_id is absent instead.
+    cell_id = _a_cell_id()
+    r = client.post("/citizen/checkins", json={"cell_id": cell_id, "kind": "outage", "note": "dark"})
+    assert r.json()["priority"] is False
+
+
+def test_vulnerable_segment_empty_by_default():
+    r = client.get("/citizen/segments/vulnerable")
+    assert r.status_code == 200
+    body = r.json()
+    assert body == {"count": 0, "by_cell": []}
+
+
+def test_vulnerable_segment_lists_medical_dependency_profiles_only():
+    # S8 bug fix (Opus review CRITICAL #2): aggregate counts per cell only -- no per-person
+    # `profile_id` field, so this unauthenticated operator-preview endpoint can no longer be used
+    # to harvest the profile_ids needed to read/delete a vulnerable citizen's full PII.
+    city = client.get("/cities/tallinn").json()
+    cell_a, cell_b = city["cells"][0]["id"], city["cells"][1]["id"]
+
+    _create_profile(cell_a, medical_dependency=True)
+    _create_profile(cell_b, medical_dependency=False)
+
+    r = client.get("/citizen/segments/vulnerable")
+    body = r.json()
+    assert "profile_ids" not in body
+    assert body["count"] == 1
+    assert body["by_cell"] == [{"cell_id": cell_a, "count": 1}]
+
+
+def test_vulnerable_segment_counts_multiple_profiles_in_the_same_cell():
+    city = client.get("/cities/tallinn").json()
+    cell_a = city["cells"][0]["id"]
+    _create_profile(cell_a, medical_dependency=True)
+    _create_profile(cell_a, medical_dependency=True)
+
+    body = client.get("/citizen/segments/vulnerable").json()
+    assert body["count"] == 2
+    assert body["by_cell"] == [{"cell_id": cell_a, "count": 2}]

@@ -186,3 +186,58 @@ def test_commercial_building_defaults_t3():
 def test_unrecognised_tags_default_t3():
     result = classify_tags({"building": "yes"})
     assert result.tier is Tier.T3
+
+
+# --- S8: transport hubs (docs/API.md "Transport hubs in the site registry") -------------------
+
+
+def test_aerodrome_is_t0d_airport():
+    result = classify_tags({"aeroway": "aerodrome"})
+    assert result.tier is Tier.T0D
+    assert result.kind == "airport"
+    assert result.opaque is False
+
+
+def test_named_ferry_terminal_is_t0d_port():
+    result = classify_tags({"amenity": "ferry_terminal", "name": "A-terminal"})
+    assert result.tier is Tier.T0D
+    assert result.kind == "port"
+
+
+def test_unnamed_ferry_terminal_demotes_to_t2_unnamed_pier():
+    # Bug fix regression (S8, Opus review MEDIUM #8): an unnamed jetty is not a real passenger
+    # terminal -- the old rule gave every `amenity=ferry_terminal` element full T0-D "port" status
+    # regardless of `name`, inflating T0-D demand with minor unnamed piers.
+    result = classify_tags({"amenity": "ferry_terminal"})
+    assert result.tier is Tier.T2
+    assert result.kind == "unnamed_pier"
+
+
+def test_railway_station_is_t1_rail_station():
+    result = classify_tags({"railway": "station"})
+    assert result.tier is Tier.T1
+    assert result.kind == "rail_station"
+
+
+def test_bus_station_is_t1_bus():
+    result = classify_tags({"amenity": "bus_station"})
+    assert result.tier is Tier.T1
+    assert result.kind == "bus"
+
+
+def test_tram_depot_is_t4_tram_depot():
+    result = classify_tags({"depot": "tram", "landuse": "industrial"})
+    assert result.tier is Tier.T4
+    assert result.kind == "tram_depot"
+
+
+def test_depot_tram_alone_without_landuse_still_matches():
+    result = classify_tags({"depot": "tram"})
+    assert result.tier is Tier.T4
+    assert result.kind == "tram_depot"
+
+
+def test_trolleybus_depot_is_not_misclassified_as_tram():
+    # Real OSM data: Paldiski mnt depoo is `depot=trolleybus`, not a tram depot -- must not match.
+    result = classify_tags({"depot": "trolleybus", "landuse": "industrial"})
+    assert result.kind != "tram_depot"

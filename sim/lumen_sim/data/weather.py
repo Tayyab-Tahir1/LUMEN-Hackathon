@@ -2,24 +2,51 @@
 a city's bbox, 72 h hourly temperature, wind, irradiance proxy, precipitation and snowfall. No API
 key.
 
-`fetch()` loads the committed offline snapshot under `sim/data/live/` by default, so replays never
-touch the network; `fetch(city, live=True)` refetches from the real API (batched to stay under
-Open-Meteo's per-request location count) and overwrites that snapshot.
+`fetch()` loads the offline snapshot by default -- the runtime one under `sim/data/live/runtime/`
+if `POST /live/refresh` has written one this deployment, else the committed one under
+`sim/data/live/` -- so replays never touch the network. `fetch(city, live=True)` refetches from the
+real API (batched to stay under Open-Meteo's per-request location count) and writes ONLY to the
+runtime path -- see `data.elering`'s module docstring for why (S8 bug fix, Opus review HIGH #3):
+overwriting the committed snapshot directly let a live fetch mid-demo permanently clobber the
+offline fallback the rest of the demo depends on.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 from pydantic import BaseModel
 
+from lumen_sim.data.loaders import validate_city_id
 from lumen_sim.data.osm_fetch import SIM_ROOT
 from lumen_sim.domain import City
 
-SNAPSHOT_PATH = SIM_ROOT / "data" / "live" / "weather_snapshot.json"
+SNAPSHOT_PATH = SIM_ROOT / "data" / "live" / "weather_snapshot.json"  # Tallinn's, unchanged path
+RUNTIME_DIR = SIM_ROOT / "data" / "live" / "runtime"
+
+
+def _snapshot_path_for(city_id: str) -> Path:
+    """S8 pilot fix round 1 Phase B item 13: `fetch(city, live=False)` used to always load
+    `SNAPSHOT_PATH` regardless of `city`, so `GET /weather/helsinki` silently served Tallinn's own
+    offline weather snapshot mislabeled as Helsinki's. Tallinn keeps its original, unprefixed
+    filename (every existing cached snapshot/test path stays valid); any other city gets its own
+    file next to it. `validate_city_id` (S8 pilot fix round 2 item 4) is defense-in-depth here --
+    `city_id` normally comes from an already-`load_city`-validated `City.id`, but this builds a
+    filesystem path from it exactly like `loaders.load_city` does, so it gets the same guard."""
+    validate_city_id(city_id)
+    if city_id == "tallinn":
+        return SNAPSHOT_PATH
+    return SIM_ROOT / "data" / "live" / f"weather_snapshot_{city_id}.json"
+
+
+def _runtime_snapshot_path_for(city_id: str) -> Path:
+    return RUNTIME_DIR / _snapshot_path_for(city_id).name
+
+
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY_FIELDS = "temperature_2m,wind_speed_10m,shortwave_radiation,precipitation,snowfall"
 FORECAST_DAYS = 3  # 3 x 24 = 72 hourly points
@@ -104,17 +131,30 @@ def fetch(
     grid_n: int = DEFAULT_GRID_N,
     path: Path | None = None,
 ) -> WeatherSnapshot:
-    """Loads the offline snapshot by default; `live=True` refetches over `city`'s grid and
-    overwrites it."""
-    snapshot_path = path or SNAPSHOT_PATH
-    if not live:
-        return _load_snapshot(snapshot_path)
+    """Loads the offline snapshot by default -- runtime-then-committed (see module docstring);
+    `live=True` refetches over `city`'s grid and writes only to the runtime path, never the
+    committed one. `path` overrides both (exact-file callers: tests, one-off scripts) -- no
+    runtime/committed fallback when given explicitly."""
+    if path is not None:
+        if not live:
+            return _load_snapshot(path)
+        return _fetch_live_and_write(city, grid_n, path)
+
+    if live:
+        return _fetch_live_and_write(city, grid_n, _runtime_snapshot_path_for(city.id))
+    runtime_path = _runtime_snapshot_path_for(city.id)
+    if runtime_path.exists():
+        return _load_snapshot(runtime_path)
+    return _load_snapshot(_snapshot_path_for(city.id))
+
+
+def _fetch_live_and_write(city: City, grid_n: int, path: Path) -> WeatherSnapshot:
     grid = open_meteo_grid(city.bbox, grid_n)
     raw: list[dict] = []
     for i in range(0, len(grid), MAX_LOCATIONS_PER_REQUEST):
         raw.extend(_fetch_batch(grid[i : i + MAX_LOCATIONS_PER_REQUEST]))
     snapshot = WeatherSnapshot(fetched_at=datetime.now(UTC), points=parse_open_meteo_response(raw))
-    _write_snapshot(snapshot, snapshot_path)
+    _write_snapshot(snapshot, path)
     return snapshot
 
 
@@ -125,5 +165,9 @@ def _load_snapshot(path: Path) -> WeatherSnapshot:
 
 
 def _write_snapshot(snapshot: WeatherSnapshot, path: Path) -> None:
+    # S8 bug fix (Opus review HIGH #3): atomic write (tmp file + os.replace), matching
+    # `data.elering._write_snapshot`/`api.replays.write_cache` -- see that fix's docstring.
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(snapshot.model_dump_json())
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(snapshot.model_dump_json())
+    os.replace(tmp_path, path)

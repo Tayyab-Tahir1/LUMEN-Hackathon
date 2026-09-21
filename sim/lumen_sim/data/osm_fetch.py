@@ -53,6 +53,12 @@ POI_TAGS: list[tuple[str, str]] = [
     ("power", "substation"),
     ("landuse", "military"),
     ("landuse", "industrial"),
+    # S8 transport hubs (docs/API.md "Transport hubs in the site registry")
+    ("aeroway", "aerodrome"),
+    ("amenity", "ferry_terminal"),
+    ("railway", "station"),
+    ("amenity", "bus_station"),
+    ("depot", "tram"),
 ]
 
 # Broadened per S1-fixes D6: building=yes/dormitory/semidetached_house were undercounting

@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from lumen_sim.api.registry import CONTROLLER_NAMES
+from lumen_sim.data.elering import EleringSnapshot
 
 
 class CreateRunRequest(BaseModel):
@@ -20,12 +21,25 @@ class CreateRunRequest(BaseModel):
     max_ticks: int | None = Field(
         default=None, ge=1, description="cap the run short of the scenario's full horizon (demo/smoke use)"
     )
+    city_id: str = Field(default="tallinn", description="which committed city pack to run on")
+    baseline: bool = Field(
+        default=False,
+        description="true skips this city's bring-your-data overlay and runs the untouched OSM pack",
+    )
+    force: bool = Field(
+        default=False,
+        description=(
+            "true bypasses scenario_id/city_id applicability (scenarios.applicability) -- without "
+            "it, a non-applicable pair (e.g. tallinn_coldsnap on valencia) 422s with the reason"
+        ),
+    )
 
 
 class RunCreatedResponse(BaseModel):
     run_id: str
     status: str
     n_ticks: int
+    city_id: str
 
 
 class RunStatusResponse(BaseModel):
@@ -37,6 +51,8 @@ class RunStatusResponse(BaseModel):
     ticks_completed: int
     error: str | None = None
     kpis: dict | None = None
+    city_id: str | None = None
+    overlay_summary: dict[str, int] | None = None
 
 
 class ActionDecisionRequest(BaseModel):
@@ -92,6 +108,18 @@ class CitySummary(BaseModel):
     name: str
 
 
+class CityGridLiveResponse(BaseModel):
+    """Per-city wrapper around `EleringSnapshot` (S8 pilot fix round 1 Phase B item 13): Elering is
+    Estonia's TSO and has no equivalent public feed integrated for Helsinki (Fingrid) or Valencia
+    (REE) yet, so `grid_live` is `null` with `note` explaining why for every city but Tallinn,
+    instead of the endpoint 404ing or fabricating a number."""
+
+    city_id: str
+    tso: str | None
+    grid_live: EleringSnapshot | None
+    note: str | None
+
+
 class CapacityGapLever(BaseModel):
     """One documented, hand-worked lever against the worst-hour gap (docs/MODEL.md §10a)."""
 
@@ -118,11 +146,23 @@ class CapacityGapResponse(BaseModel):
 class ScenarioSummary(BaseModel):
     id: str
     event_name: str
+    title: str = Field(
+        description="city-neutral display name for a scenario picker, city-parameterised when "
+        "`?city_id=` is given (e.g. \"Cold snap (−26 °C)\" for Helsinki) -- unlike "
+        "`event_name`/`id`, never names a specific city on its own"
+    )
     source: str | None = None
     event_date: str | None = None
     narrative: str | None = None
     as_happened_summary: str | None = None
     current_practice_baseline: str | None = None
+    applicable: bool = Field(
+        default=True,
+        description="whether this preset makes sense for the `?city_id=` given (scenarios.applicability)",
+    )
+    reason: str | None = Field(
+        default=None, description="why `applicable` is false, e.g. 'not a cold-climate design condition'"
+    )
 
 
 class CompareCreatedResponse(BaseModel):
@@ -185,6 +225,16 @@ class DerInventoryResponse(BaseModel):
     summary: DerInventorySummary
 
 
+class WeekOnWeek(BaseModel):
+    """Illustrative week-over-week usage comparison -- no real multi-week meter history exists in
+    this project (docs/API.md "Everyday-mode data"), same documented-synthetic convention as
+    `personas._LOAD_SHAPE`."""
+
+    this_week_kwh: float
+    last_week_kwh: float
+    delta_pct: float
+
+
 class ConsumerPersonaResponse(BaseModel):
     persona: str
     cell_id: str  # S7 addition (docs/API.md): the persona's assigned cell, not just its group
@@ -199,6 +249,10 @@ class ConsumerPersonaResponse(BaseModel):
     pv_production_kwh_by_hour: list[float] | None = None
     export_earnings_eur: float
     co2_avoided_kg: float
+    # S8 additions (docs/API.md "Everyday-mode data")
+    carbon_g_per_kwh_by_hour: list[float]
+    pv_forecast_kw: list[float] | None = None
+    week_on_week: WeekOnWeek
 
 
 class CheckinRequest(BaseModel):
@@ -218,6 +272,29 @@ class CheckinRequest(BaseModel):
 class CheckinResponse(CheckinRequest):
     checkin_id: str
     created_at: datetime
+    # S8 vulnerable segment: server-computed only (not a `CheckinRequest` field a client can set) --
+    # true iff `profile_id` resolves to a stored profile with `medical_dependency: true`.
+    priority: bool = False
+
+
+class VulnerableSegmentCellCount(BaseModel):
+    cell_id: str
+    count: int
+
+
+class VulnerableSegmentResponse(BaseModel):
+    """`GET /citizen/segments/vulnerable`: the real audience behind the `vulnerable` alert segment --
+    every stored profile with `medical_dependency: true` (docs/API.md "Vulnerable segment").
+
+    S8 bug fix (Opus review CRITICAL #2): this endpoint is unauthenticated (an operator preview),
+    so it must never return per-person identifiers -- the old `profile_ids: list[str]` field let
+    anyone call it, collect every vulnerable citizen's `profile_id`, and then read/delete their full
+    PII via `GET`/`DELETE /citizen/profiles/{id}` (also unauthenticated until this fix). Aggregate
+    counts per cell instead -- an operator still learns "how many, where" without a per-person key.
+    """
+
+    count: int
+    by_cell: list[VulnerableSegmentCellCount]
 
 
 class WelfareCellCount(BaseModel):
@@ -301,6 +378,17 @@ class CitizenProfileResponse(CitizenProfileRequest):
     updated_at: datetime
 
 
+class CitizenProfileCreatedResponse(CitizenProfileResponse):
+    """`POST /citizen/profiles`'s response only (S8 bug fix, Opus review CRITICAL #2):
+    `profile_token` is the per-profile secret the caller must echo back as `X-Profile-Token` for
+    every `GET`/`DELETE /citizen/profiles/{id}`, `GET .../everyday`, and any check-in carrying this
+    `profile_id` -- issued once, here, and never re-served by `GET /citizen/profiles/{id}` (which
+    still returns the plain `CitizenProfileResponse`, so reading a profile back can never leak the
+    token needed to read/delete it)."""
+
+    profile_token: str
+
+
 class DemandBandPoint(BaseModel):
     hour: datetime
     p10_mw: float
@@ -337,3 +425,156 @@ class ForecastResponse(BaseModel):
     pv_kw_per_kwp: list[float]
     ev_availability: list[EvAvailabilitySeries]
     artifacts: dict[str, ArtifactProvenance]
+
+
+class LiveFeedStatus(BaseModel):
+    last_fetch: datetime | None
+    age_s: float | None
+    ok: bool
+    # S8 bug fix (Opus review MEDIUM #9): `ok` alone can't tell a caller "this feed loaded fine but
+    # the snapshot is old" -- `stale` is true when the feed failed to load at all, OR its age
+    # exceeds `routes_misc.LIVE_FEED_STALE_THRESHOLD_S` (a documented demo threshold, not a real SLA).
+    stale: bool
+
+
+class EleringFeedStatus(LiveFeedStatus):
+    live_mode: bool
+
+
+class LiveStatusResponse(BaseModel):
+    """`GET /live/status` (docs/API.md "Live toggle")."""
+
+    elering: EleringFeedStatus
+    weather: LiveFeedStatus
+
+
+class LiveRefreshFeedResult(BaseModel):
+    ok: bool
+    stale: bool
+    error: str | None = None
+
+
+class LiveRefreshRequest(BaseModel):
+    # S8 bug fix (Opus review MEDIUM #9): `enable: false` turns live mode back off without a
+    # process restart -- previously the only way to leave live mode was to restart the API
+    # (`live_state`'s module docstring's "no explicit off switch" was a real gap, not just stale
+    # wording). Omitted/`true` behaves exactly as before: refetch both feeds, flip live mode on if
+    # either succeeds.
+    enable: bool | None = None
+
+
+class LiveRefreshResponse(BaseModel):
+    """`POST /live/refresh` (docs/API.md "Live toggle"): each feed refreshed independently, one's
+    failure never blocks the other."""
+
+    elering: LiveRefreshFeedResult
+    weather: LiveRefreshFeedResult
+    live_mode: bool
+
+
+class HubVehicleAssignmentResponse(BaseModel):
+    vehicle_id: str
+    source: Literal["checkin", "synthetic"]
+    distance_km: float
+    soc_arrival_pct: float
+    kw_committed: float
+    kwh_committed: float
+
+
+class HubQueueEntry(BaseModel):
+    vehicle_id: str
+    distance_km: float
+
+
+class HubResponse(BaseModel):
+    hub_id: str
+    site_id: str
+    name: str
+    cell_id: str
+    tier: str
+    v2g_capable: bool
+    powered: bool
+    chargers: int
+    assigned: list[HubVehicleAssignmentResponse]
+    kw_committed: float
+    kwh_committed: float
+    queue: list[HubQueueEntry]
+
+
+class RunHubsResponse(BaseModel):
+    """`GET /runs/{id}/hubs` (docs/API.md "Mobile hub assignment")."""
+
+    run_id: str
+    tick: int
+    hubs: list[HubResponse]
+
+
+class CellGroupResponse(BaseModel):
+    """`GET /cells/{cell_id}/group`: static twin data, no run needed."""
+
+    cell_id: str
+    group_id: str
+    district_id: str
+
+
+class ScheduleBlockResponse(BaseModel):
+    start_tick: int
+    start_time: datetime
+    end_tick: int
+    end_time: datetime
+    # S8 bug fix (Opus review HIGH #6): "reduced" added -- a group derived from real per-tick
+    # served/shed data (not a controller's self-reported forced_off_cells/tier_exempt, which
+    # `lumen_milp` never sets and Lviv's tier_exempt selective shedding misrepresented as fully
+    # "off") can be partially curtailed without being fully dark.
+    state: Literal["on", "reduced", "off"]
+    fraction_off_at_start: float
+
+
+class ScheduleResponse(BaseModel):
+    """`GET /runs/{id}/schedule?group=`: the rotating-outage schedule's real on/off blocks for one
+    hashed cell-group, derived from the run's own computed ticks (docs/API.md "Rotation
+    timetable")."""
+
+    run_id: str
+    group_id: str
+    cell_ids: list[str]
+    ticks_completed: int
+    horizon_ticks: int
+    blocks: list[ScheduleBlockResponse]
+
+
+class CreateReplayRequest(BaseModel):
+    preset_id: str
+
+
+class ReplayCreatedResponse(BaseModel):
+    """`POST /replays` (docs/API.md "Replays"): starts (or reuses, if already cached/in-flight) a
+    background replay compute -- never blocks the caller, mirroring `RunCreatedResponse`."""
+
+    replay_id: str
+    status: Literal["pending", "running", "completed", "failed"]
+
+
+class ReplayListEntry(BaseModel):
+    preset_id: str
+    event_name: str
+    cached: bool
+    # S8 bug fix (Opus review decision, Lumen supervisor fable): `estlink_import_cap` is the one
+    # preset where Lumen's DER dispatch has a genuine, documented architectural gap (see
+    # docs/ENGINE.md "Known limitations") rather than a real Lumen-vs-baseline comparison -- `demo`
+    # false plus `limitation` lets a caller warn a viewer instead of presenting it as a normal win.
+    demo: bool = True
+    limitation: str | None = None
+    # S8 bug fix (Opus review MEDIUM #10): `chp_loss` runs the exact same scenario as
+    # `tallinn_coldsnap` (no CHP asset exists in the domain model yet) -- `proxy: true` says so
+    # explicitly instead of letting a viewer discover two presets are byte-identical on their own.
+    proxy: bool = False
+
+
+class ReplayPendingResponse(BaseModel):
+    """`GET /replays/{id}` (HTTP 202) while a replay compute is still in flight -- see docs/API.md
+    "Replays": this route never solves, so an in-progress compute is reported, not awaited."""
+
+    replay_id: str
+    status: Literal["pending", "running"]
+    progress: float

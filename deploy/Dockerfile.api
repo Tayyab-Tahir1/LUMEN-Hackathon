@@ -1,0 +1,49 @@
+# Lumen API image -- conda-free (docs/briefs/S8-lumen-pilot.md deliverable 5). The dev environment
+# runs on a conda env named `lumen`; this image does not use conda at all. Every dependency here
+# is a verified manylinux_2_28/manylinux2014 x86_64 cp312 wheel (see requirements-api.txt's
+# header), so the final image needs no compiler toolchain.
+#
+# Build from the REPO ROOT (this Dockerfile COPYs `sim/`, a sibling of `deploy/`):
+#   docker build -f deploy/Dockerfile.api -t lumen-api .
+#
+# Pinned by digest, not just the `3.12-slim` tag (fix round 1 item 10): the tag is mutable and can
+# start pointing at a different image tomorrow; the digest below is what `3.12-slim` resolved to
+# on 2026-09-20 (`docker.io/library/python`, resolved via the registry HTTPS API -- no local Docker
+# needed to read it). Bump deliberately, not silently, by re-resolving the tag.
+FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9
+
+WORKDIR /app
+
+COPY deploy/requirements-api.txt requirements-api.txt
+RUN pip install --no-cache-dir -r requirements-api.txt
+
+# `sim/data/<city>/*.geojson,*.json` (the committed city packs) and `sim/models/` (cached ML
+# artifacts, docs/ML.md) come along with the rest of `sim/` -- a pilot city with no internet at
+# the venue still has every committed city pack available, matching docs/PILOT.md stage 0's
+# "under an hour, no integration" promise. `sim/data/cache/` (raw Overpass responses, git-ignored)
+# is excluded by `.dockerignore`, not copied and then discarded.
+COPY sim sim
+
+# --no-deps: requirements-api.txt already installed the full runtime set; this step only
+# registers the `lumen_sim` package itself (editable install, so `sim/pyproject.toml`'s own three
+# declared dependencies are skipped here deliberately -- they're already satisfied above at the
+# exact versions requirements-api.txt pins, not re-resolved against pyproject.toml's `>=`/exact
+# constraints, which avoids a second solver pass disagreeing with the wheel set just verified).
+RUN pip install --no-cache-dir --no-deps -e ./sim
+
+# Non-root (fix round 1 item 10): a FastAPI process serving HTTP has no business running as root
+# inside the container -- root here only ever bought us not having to think about file ownership.
+RUN useradd --no-create-home --uid 10001 lumen && chown -R lumen:lumen /app
+USER lumen
+
+WORKDIR /app/sim
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8000
+
+# compose's `depends_on: condition: service_healthy` (web waits for this, not just "container
+# started") reads this; `/health` already exists in `api/app.py`. No `curl` in the slim base image,
+# so the check shells out to Python's own stdlib instead of adding a package just for this.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
+
+CMD ["python", "-m", "uvicorn", "lumen_sim.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

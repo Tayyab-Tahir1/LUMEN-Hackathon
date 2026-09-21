@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from lumen_sim.api import runs as runs_module
-from lumen_sim.api.runs import RunManager
+from lumen_sim.api.runs import Run, RunManager
 
 FAST_SCENARIO = "tallinn_coldsnap"
 FAST_CONTROLLER = "tallinn_line_rotation"
@@ -100,6 +100,34 @@ def test_max_runs_evicts_oldest_completed_run(monkeypatch):
     assert manager.get(ids[2]) is not None
     assert manager.get(fourth.id) is not None
     assert len(manager._runs) <= 3
+
+
+def test_register_adopts_a_run_this_manager_did_not_create():
+    # docs/LIVE.md §7 item 3: plant.session publishes a live plant session as a Run this way.
+    manager = RunManager()
+    adopted = Run(id="external-1", scenario_id=FAST_SCENARIO, controller_name="external",
+                  n_ticks=1, status="running")
+    manager.register(adopted)
+    assert manager.get("external-1") is adopted
+
+
+def test_register_respects_max_runs_eviction(monkeypatch):
+    monkeypatch.setattr(runs_module, "MAX_RUNS", 2)
+    manager = RunManager()
+    old_completed = Run(id="r1", scenario_id=FAST_SCENARIO, controller_name="x", n_ticks=1,
+                        status="completed", created_at=datetime.now(UTC) - timedelta(minutes=5))
+    still_running = Run(id="r2", scenario_id=FAST_SCENARIO, controller_name="x", n_ticks=1,
+                        status="running")
+    manager.register(old_completed)
+    manager.register(still_running)
+
+    new_run = Run(id="r3", scenario_id=FAST_SCENARIO, controller_name="x", n_ticks=1, status="pending")
+    manager.register(new_run)
+
+    assert manager.get("r1") is None  # oldest completed run evicted to make room
+    assert manager.get("r2") is not None  # still running -- never evicted
+    assert manager.get("r3") is not None
+    assert len(manager._runs) <= 2
 
 
 def test_max_runs_never_evicts_a_pending_or_running_run(monkeypatch):

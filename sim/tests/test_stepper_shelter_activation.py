@@ -19,7 +19,7 @@ def _city() -> City:
         breaker_closed=True, energised=True,
     )
     shelter = Site(
-        id="shelter-1", name="School shelter", tier=Tier.T1, kind="shelter",
+        id="shelter-1", name="School shelter", tier=Tier.T1, kind="school",
         lat=59.4, lon=24.7, cell_id="c1", floor_area_m2=2000.0,
     )
     return City(

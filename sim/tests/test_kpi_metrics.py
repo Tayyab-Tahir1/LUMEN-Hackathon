@@ -12,6 +12,7 @@ from lumen_sim.engine.records import CellTierRecord, TickRecord
 from lumen_sim.engine.stepper import ScenarioResult
 from lumen_sim.kpi.capacity_gap import capacity_gap
 from lumen_sim.kpi.metrics import (
+    COMFORT_VOLL_FRACTION,
     CRISIS_TARIFF_EUR_PER_KWH,
     DIESEL_EMISSION_KG_PER_KWH,
     DIESEL_PRICE_EUR_PER_KWH,
@@ -19,12 +20,17 @@ from lumen_sim.kpi.metrics import (
     SHELTER_M2_PER_PERSON,
     VOLL_EUR_PER_KWH_BY_TIER,
     co2_avoided_kg,
+    co2_intensity_kg_per_mwh_served,
     cost_eur,
     essential_shed_kwh_by_tier,
     ev_owner_earnings_eur,
+    fuel_cost_eur,
     people_hours_sheltered,
     resilience_score_by_district,
     survival_hours_by_tier,
+    unserved_comfort_value_eur,
+    unserved_essential_value_eur,
+    unserved_value_eur,
 )
 
 START = datetime(2026, 1, 15, 0, 0)
@@ -38,7 +44,9 @@ def _zero_tier_row(cell_id: str, tier: Tier) -> CellTierRecord:
     )
 
 
-def _tick(tick: int, rows: list[CellTierRecord]) -> TickRecord:
+def _tick(
+    tick: int, rows: list[CellTierRecord], activated_shelter_ids: list[str] | None = None
+) -> TickRecord:
     all_tiers_c1 = {r.tier for r in rows if r.cell_id == "c1"}
     all_tiers_c2 = {r.tier for r in rows if r.cell_id == "c2"}
     filled = list(rows)
@@ -50,6 +58,7 @@ def _tick(tick: int, rows: list[CellTierRecord]) -> TickRecord:
         tick=tick, timestamp=START, temperature_c=-25.0, energised_cell_ids=["c1", "c2"],
         forced_off_cell_ids=[], tier_exempt=False, damaged_edges=[], islands=[], cells=filled,
         der=[], planned_vs_applied=[], charger_commands=[], alerts=[], import_cap_shed_kw=0.0,
+        activated_shelter_ids=activated_shelter_ids or [],
     )
 
 
@@ -62,7 +71,7 @@ def toy_ticks() -> list[TickRecord]:
                        comfort_served_kw=0.0, comfort_shed_kw=0.0),
         CellTierRecord(cell_id="c2", tier="T2", essential_served_kw=0.0, essential_shed_kw=20.0,
                        comfort_served_kw=0.0, comfort_shed_kw=0.0),
-    ])
+    ], activated_shelter_ids=["shelter-1"])
     tick1 = _tick(1, [
         CellTierRecord(cell_id="c1", tier="T0", essential_served_kw=40.0, essential_shed_kw=0.0,
                        comfort_served_kw=0.0, comfort_shed_kw=0.0),
@@ -111,11 +120,43 @@ def test_survival_hours_and_unserved_kwh_are_pass_through_not_recomputed():
     assert essential_shed_kwh_by_tier(result) is result.essential_shed_kwh_by_tier
 
 
-def test_people_hours_sheltered_counts_only_fully_served_ticks(toy_ticks, toy_city):
+def test_people_hours_sheltered_counts_only_activated_and_fully_served_ticks(toy_ticks, toy_city):
     shelters = [s for s in toy_city.sites if s.kind == "school"]
     hours = people_hours_sheltered(toy_ticks, shelters)
     capacity_people = 350.0 / SHELTER_M2_PER_PERSON
-    assert hours == pytest.approx(capacity_people * TICK_HOURS)  # only tick 0 is fully served
+    # tick 0: activated and fully served (counts). tick 1: not fully served (never counted).
+    assert hours == pytest.approx(capacity_people * TICK_HOURS)
+
+
+def test_people_hours_sheltered_is_zero_if_never_activated_even_when_fully_served(toy_city):
+    # Bug fix regression (S8): a shelter with zero demand (never activated) trivially reads
+    # "zero essential shed" on its own row -- that alone must NOT count as "sheltering".
+    fully_served_but_never_activated = [
+        _tick(0, [
+            CellTierRecord(cell_id="c1", tier="T1", essential_served_kw=0.0, essential_shed_kw=0.0,
+                           comfort_served_kw=0.0, comfort_shed_kw=0.0),
+        ], activated_shelter_ids=[]),
+    ]
+    shelters = [s for s in toy_city.sites if s.kind == "school"]
+    assert people_hours_sheltered(fully_served_but_never_activated, shelters) == 0.0
+
+
+def test_people_hours_sheltered_falls_back_to_estimated_floor_area_when_unset():
+    # Bug fix regression (S8): the real OSM pipeline never sets `Site.floor_area_m2` directly --
+    # it must fall back to `data.synth_loads.estimate_floor_area_m2`'s kind-based table, not skip
+    # the site outright.
+    shelter_no_area = Site(
+        id="shelter-2", name="Shelter 2", tier=Tier.T1, kind="shelter", lat=59.4, lon=24.7,
+        cell_id="c1", floor_area_m2=None,
+    )
+    ticks = [
+        _tick(0, [
+            CellTierRecord(cell_id="c1", tier="T1", essential_served_kw=5.0, essential_shed_kw=0.0,
+                           comfort_served_kw=0.0, comfort_shed_kw=0.0),
+        ], activated_shelter_ids=["shelter-2"]),
+    ]
+    hours = people_hours_sheltered(ticks, [shelter_no_area])
+    assert hours > 0.0  # would be 0.0 pre-fix, since floor_area_m2 is None
 
 
 def test_resilience_score_by_district_hand_computed(toy_ticks, toy_city):
@@ -169,6 +210,82 @@ def test_cost_eur_is_fuel_plus_voll_of_unserved_energy():
         2.5 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T1] + 10.0 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T2]
     )
     assert cost_eur(result) == pytest.approx(expected)
+
+
+def test_cost_eur_is_exactly_fuel_cost_eur_plus_unserved_value_eur():
+    # S8 bug report: cost_eur must stay the sum of its two now-separately-exposed terms.
+    result = _toy_result()
+    assert cost_eur(result) == pytest.approx(fuel_cost_eur(result) + unserved_value_eur(result))
+
+
+def test_fuel_cost_eur_is_genset_fuel_alone():
+    result = _toy_result()
+    assert fuel_cost_eur(result) == pytest.approx(50.0 * DIESEL_PRICE_EUR_PER_KWH)
+
+
+def test_unserved_value_eur_is_voll_weighted_shed_alone():
+    result = _toy_result()
+    expected = 2.5 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T1] + 10.0 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T2]
+    assert unserved_value_eur(result) == pytest.approx(expected)
+
+
+def _toy_result_with_comfort_shed() -> ScenarioResult:
+    # S8 bug fix regression (Opus review HIGH #4): a toy case with BOTH essential and comfort
+    # shedding, so the essential/comfort VoLL split is pinned against real, non-zero comfort data
+    # rather than only against `_toy_result`'s all-zero comfort_shed_kwh_by_tier.
+    zero_tier = dict.fromkeys(Tier, 0.0)
+    essential_shed = {**zero_tier, Tier.T1: 2.5}
+    comfort_shed = {**zero_tier, Tier.T1: 8.0}
+    return ScenarioResult(
+        essential_served_kwh_by_tier=dict(zero_tier), essential_shed_kwh_by_tier=essential_shed,
+        comfort_served_kwh_by_tier=dict(zero_tier), comfort_shed_kwh_by_tier=comfort_shed,
+        survival_hours_by_tier=dict(zero_tier), max_island_cell_count=0, ticks_with_active_pooling=0,
+        ev_discharged_kwh_by_fleet_type=dict.fromkeys(FleetType, 0.0),
+        battery_discharged_kwh=0.0, genset_fuel_kwh_used=0.0,
+        strict_survival_hours_by_tier=dict(zero_tier), import_cap_shed_kwh=0.0,
+        ticks_import_cap_enforced=0,
+    )
+
+
+def test_unserved_essential_value_eur_ignores_comfort_shed():
+    # S8 bug fix (Opus review HIGH #4): essential and comfort must be priced independently -- the
+    # essential-only figure must not be inflated by comfort-tier shedding.
+    result = _toy_result_with_comfort_shed()
+    assert unserved_essential_value_eur(result) == pytest.approx(2.5 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T1])
+
+
+def test_unserved_comfort_value_eur_uses_the_documented_fraction_by_default():
+    result = _toy_result_with_comfort_shed()
+    expected = 8.0 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T1] * COMFORT_VOLL_FRACTION
+    assert unserved_comfort_value_eur(result) == pytest.approx(expected)
+
+
+def test_unserved_comfort_value_eur_accepts_an_explicit_sensitivity_fraction():
+    result = _toy_result_with_comfort_shed()
+    for fraction in (0.05, 0.25):
+        expected = 8.0 * VOLL_EUR_PER_KWH_BY_TIER[Tier.T1] * fraction
+        assert unserved_comfort_value_eur(result, comfort_fraction=fraction) == pytest.approx(expected)
+
+
+def test_unserved_value_eur_is_exactly_essential_plus_default_comfort():
+    # S8 bug fix (Opus review HIGH #4): the combined figure must stay the sum of the two
+    # independently-priced terms, not a single full-VoLL weighting of essential + comfort together.
+    result = _toy_result_with_comfort_shed()
+    assert unserved_value_eur(result) == pytest.approx(
+        unserved_essential_value_eur(result) + unserved_comfort_value_eur(result)
+    )
+
+
+def test_co2_intensity_kg_per_mwh_served_is_gross_co2_divided_by_served_mwh():
+    result = _toy_result()
+    result.essential_served_kwh_by_tier[Tier.T0] = 2_000.0  # 2 MWh served
+    expected_co2_kg = 50.0 * DIESEL_EMISSION_KG_PER_KWH
+    assert co2_intensity_kg_per_mwh_served(result) == pytest.approx(expected_co2_kg / 2.0)
+
+
+def test_co2_intensity_kg_per_mwh_served_is_zero_when_nothing_served():
+    result = _toy_result()  # every essential_served_kwh_by_tier entry is 0.0
+    assert co2_intensity_kg_per_mwh_served(result) == 0.0
 
 
 def test_co2_avoided_nets_genset_burn_against_der_displacement():

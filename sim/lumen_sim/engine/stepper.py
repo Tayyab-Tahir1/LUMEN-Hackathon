@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 
 from lumen_sim.data.synth_loads import cell_demand_kw, residential_demand_kw, site_demand_kw
-from lumen_sim.domain import Battery, City, EVCluster, FleetType, Genset, Site, Tier
+from lumen_sim.domain import SHELTER_KINDS, Battery, City, EVCluster, FleetType, Genset, Site, Tier
 from lumen_sim.engine.baselines import Controller
 from lumen_sim.engine.charger_fleet import ChargerFleet
 from lumen_sim.engine.clock import TICK_HOURS, TICK_MINUTES
@@ -187,10 +187,12 @@ class Stepper:
         risk_state: RiskState | None, dark_cells: frozenset[str], shelter_ids_by_cell: dict[str, list[str]]
     ) -> frozenset[str]:
         """S4-fixes M4: once the risk engine reaches Readiness or Emergency, activate every
-        shelter site (`Site.kind == "shelter"`) in a currently dark cell -- `dark_cells` is this
-        tick's hazard-de-energised set, known before the controller decides, so activation lags a
-        controller-forced cut by at most one tick (documented approximation). `risk_state=None`
-        (no risk engine wired) never activates dynamically, matching pre-S4 behaviour exactly."""
+        shelter site (`Site.kind in domain.SHELTER_KINDS` -- S8 bug fix, Opus review HIGH #5: was
+        `Site.kind == "shelter"`, which matches no real site) in a currently dark cell --
+        `dark_cells` is this tick's hazard-de-energised set, known before the controller decides,
+        so activation lags a controller-forced cut by at most one tick (documented
+        approximation). `risk_state=None` (no risk engine wired) never activates dynamically,
+        matching pre-S4 behaviour exactly."""
         if risk_state not in (RiskState.readiness, RiskState.emergency):
             return frozenset()
         return frozenset(
@@ -240,7 +242,7 @@ class Stepper:
         )
         shelter_ids_by_cell: dict[str, list[str]] = defaultdict(list)
         for site in self.city.sites:
-            if site.kind == "shelter":
+            if site.kind in SHELTER_KINDS:
                 shelter_ids_by_cell[site.cell_id].append(site.id)
 
         for tick in range(n_ticks):

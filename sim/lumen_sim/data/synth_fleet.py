@@ -61,6 +61,15 @@ TAXI_AVAILABILITY_BY_HOUR: tuple[float, ...] = tuple(1.0 - a for a in PRIVATE_AV
 COLD_CAPACITY_MAX_DERATE = 0.30
 COLD_CAPACITY_REFERENCE_SPAN_C = 25.0
 
+# S8 pilot round 3 (docs/briefs/S8-pilot-scenarios.md item 3): a hot-weather counterpart to
+# `cold_weather_capacity_factor` was considered for Valencia's `heatwave` preset (EV battery
+# thermal-management systems do derate charge/discharge power in extreme heat) and deliberately
+# NOT added -- this round's research found qualitative industry statements about heat derating but
+# no quantified, sourceable curve comparable to the cold-derate figure above (which has a clear
+# physical basis: lithium-ion internal resistance rising in the cold). Adding an invented number
+# here would fail the brief's "source every number or mark it an assumption" bar in a way a
+# documented omission does not -- see docs/DATA.md "EV hot-weather derate: not added".
+
 # --- Hospital / resilience-centre gensets (F2: sized to essential peak demand, not floor area) --
 GENSET_SIZING_FACTOR = 1.2  # sized to 1.2x the site's essential peak demand at the coldest hour
 HOSPITAL_GENSET_MIN_LOAD_FRAC = 0.3

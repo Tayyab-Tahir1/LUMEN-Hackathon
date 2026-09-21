@@ -1,0 +1,3 @@
+id,name,osm_id,lat,lon,max_kw,connector_count,bidirectional
+,New School Hub Chargers,,59.4321,24.7374,11,4,true
+,Depot Chargers (upgrade),osm-node-2093940379,,,22,10,true

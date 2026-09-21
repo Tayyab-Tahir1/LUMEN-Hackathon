@@ -14,15 +14,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from lumen_sim.api import live_state
 from lumen_sim.api.registry import ScenarioContext, build_context, build_controller, is_milp
-from lumen_sim.domain import Site
+from lumen_sim.data import elering
+from lumen_sim.domain import SHELTER_KINDS, Site
 from lumen_sim.engine.baselines import Controller
 from lumen_sim.engine.degraded import DegradedController
 from lumen_sim.engine.records import TickRecord
 from lumen_sim.engine.stepper import ScenarioResult, Stepper
+from lumen_sim.imports.apply import overlay_summary as _overlay_summary
 from lumen_sim.kpi import compute_kpis
 from lumen_sim.ml import loader as ml_loader
-from lumen_sim.risk.signals import PrecursorSignal, inject_cyber_signals
+from lumen_sim.risk.signals import PrecursorSignal, inject_cyber_signals, inject_live_grid_signals
 from lumen_sim.risk.state_machine import degraded_mode
 from lumen_sim.scenarios.assets import build_baselines
 from lumen_sim.scenarios.base import Scenario
@@ -103,6 +106,24 @@ def _cyber_telemetry_by_tick(scenario: Scenario, n_ticks: int) -> dict[int, dict
     return out
 
 
+def _live_grid_signals_if_on(
+    signals: dict[int, tuple[PrecursorSignal, ...]], n_ticks: int
+) -> dict[int, tuple[PrecursorSignal, ...]]:
+    """S8 "live toggle" (docs/API.md): once `api.live_state.is_live()` (flipped on by a successful
+    `POST /live/refresh`), every run's `grid_frequency_hz`/`grid_balance_mw` signals come from the
+    live Elering snapshot instead of the scripted per-scenario ramp -- graceful no-op if live mode
+    is off, or on but the snapshot file has somehow gone missing."""
+    if not live_state.is_live():
+        return signals
+    try:
+        snapshot = elering.fetch(live=False)
+    except elering.EleringSnapshotError:
+        return signals
+    return inject_live_grid_signals(
+        signals, frequency_hz=snapshot.frequency_hz, balance_mw=snapshot.balance_mw, n_ticks=n_ticks,
+    )
+
+
 def _risk_signals_for(ctx: ScenarioContext, n_ticks: int) -> dict[int, tuple[PrecursorSignal, ...]]:
     """`risk_signals_by_tick(...)` plus, for `cyber_scada` only and only when
     `sim/models/cyber_iforest.pkl` is present, the anomaly detector's live score in place of the
@@ -110,8 +131,10 @@ def _risk_signals_for(ctx: ScenarioContext, n_ticks: int) -> dict[int, tuple[Pre
     written in fix round 1 but nothing on the real run path called it). Graceful no-op -- today's
     scripted-ramp behaviour, completely unchanged -- without the artifact: `ml.anomaly.score`'s
     heuristic fallback would otherwise quietly substitute a *different* number than the documented
-    demo ramp for a run with no trained model, which is not "no-op"."""
+    demo ramp for a run with no trained model, which is not "no-op". Also applies the S8 live-grid
+    override (see `_live_grid_signals_if_on`) regardless of scenario id."""
     signals = risk_signals_by_tick(ctx.scenario_id, ctx.scenario, n_ticks)
+    signals = _live_grid_signals_if_on(signals, n_ticks)
     if ctx.scenario_id != CYBER_DEGRADED_SCENARIO_ID or ml_loader.load_cyber() is None:
         return signals
     telemetry = _cyber_telemetry_by_tick(ctx.scenario, n_ticks)
@@ -203,6 +226,10 @@ class Run:
     ctx: ScenarioContext | None = None
     actions_log: list[ActionDecision] = field(default_factory=list)
     cell_overrides: list[CellOverride] = field(default_factory=list)
+    # S8 pilot fix round 1 Phase B item 14: row counts per overlay kind this city had at creation
+    # time (`imports.apply.overlay_summary`), frozen onto the run rather than read live so a run's
+    # own metadata never changes retroactively if the city re-imports data after this run started.
+    overlay_summary: dict[str, int] = field(default_factory=dict)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     last_accessed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     # Concurrency-slot bookkeeping (guarded by `RunManager._lock`, never read/written elsewhere):
@@ -215,7 +242,12 @@ class Run:
     slot_released: bool = False
 
     def shelter_sites(self) -> list[Site]:
-        return [s for s in self.ctx.city.sites if s.kind == "shelter"]
+        """`domain.sites.SHELTER_KINDS` (school/community_centre/sports_hall), not a literal
+        `kind == "shelter"` -- no real OSM pipeline (Tallinn, Helsinki, or Valencia) ever tags a
+        site that way; this was silently zeroing people-hours-sheltered for every city until the
+        domain-level fix landed (S8 pilot fix round 1 Phase B: no `kind == "shelter"` caller was
+        updated to match, so this one was still stale)."""
+        return [s for s in self.ctx.city.sites if s.kind in SHELTER_KINDS]
 
 
 class RunManager:
@@ -243,6 +275,11 @@ class RunManager:
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
         self._semaphore = threading.Semaphore(MAX_CONCURRENT_RUNS)
+        # Public alias (S8): `api.replays.ReplayManager` shares this exact semaphore so a replay
+        # compute draws from the same `MAX_CONCURRENT_RUNS` budget a live run does -- one job
+        # queue, not two independent caps that could together run `2 * MAX_CONCURRENT_RUNS` CPU-
+        # heavy solves at once.
+        self.semaphore = self._semaphore
         self._tick_hooks: list[Callable[[Run], None]] = []
 
     def add_tick_hook(self, hook: Callable[[Run], None]) -> None:
@@ -263,13 +300,23 @@ class RunManager:
             except Exception:  # noqa: BLE001 -- a hook's own failure must never break a run's ticks
                 logger.exception("tick hook failed for run %s", run.id)
 
-    def create(self, scenario_id: str, controller_name: str, max_ticks: int | None = None) -> Run:
-        ctx = build_context(scenario_id)  # raises KeyError for an unknown scenario id
+    def create(
+        self, scenario_id: str, controller_name: str, max_ticks: int | None = None,
+        city_id: str = "tallinn", baseline: bool = False, force: bool = False,
+    ) -> Run:
+        # KeyError: unknown scenario id. FileNotFoundError (via `load_city`): unknown city id.
+        # ApplicabilityError: scenario_id not applicable to city_id and force=False.
+        ctx = build_context(scenario_id, city_id, baseline=baseline, force=force)
         build_controller(controller_name, ctx)  # validates controller_name eagerly
         total_ticks = len(ctx.scenario.weather_series_c)
         n_ticks = total_ticks if max_ticks is None else max(1, min(max_ticks, total_ticks))
+        # S8 pilot fix round 2 item 9: `?baseline=true` builds `ctx` from the untouched OSM pack
+        # (`build_context` never applies the overlay for that run), so a baseline run reporting
+        # non-zero overlay row counts would falsely imply imported data shaped it. Empty here keeps
+        # `overlay_summary` an honest answer to "what overlay data actually fed this specific run".
+        run_overlay_summary = {} if baseline else _overlay_summary(city_id)
         run = Run(id=str(uuid.uuid4()), scenario_id=scenario_id, controller_name=controller_name,
-                  n_ticks=n_ticks, ctx=ctx)
+                  n_ticks=n_ticks, ctx=ctx, overlay_summary=run_overlay_summary)
         self.reap_stale()
         with self._lock:
             self._evict_oldest_finished_if_full()
@@ -279,6 +326,17 @@ class RunManager:
         thread = threading.Thread(target=self._execute, args=(run,), daemon=True)
         thread.start()
         return run
+
+    def register(self, run: Run) -> None:
+        """Adopts a `Run` this manager did not build itself (docs/LIVE.md §7 item 3) -- makes it
+        visible to every `GET /runs/{id}` consumer exactly as `create()`'s own inserted `Run`
+        would be, minus the scenario/controller construction and background-thread dispatch
+        `create()` also does (the caller already ran/owns that; `plant.session` is today's only
+        caller, publishing a live plant session as a run). Does not call `reap_stale()` first --
+        that is `create()`'s own opportunistic-sweep call site, not a `register()` concern."""
+        with self._lock:
+            self._evict_oldest_finished_if_full()
+            self._runs[run.id] = run
 
     def _evict_oldest_finished_if_full(self) -> None:
         """Caller must hold `_lock`. No-op if under `MAX_RUNS` or if every run is still live."""

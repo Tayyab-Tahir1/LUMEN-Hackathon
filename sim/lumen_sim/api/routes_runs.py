@@ -19,12 +19,17 @@ from lumen_sim.api.schemas import (
     CreateRunRequest,
     RunCreatedResponse,
     RunStatusResponse,
+    ScheduleBlockResponse,
+    ScheduleResponse,
 )
+from lumen_sim.data.loaders import InvalidCityIdError
 from lumen_sim.engine.records import TickRecord
+from lumen_sim.engine.rotation_schedule import group_schedule_blocks
 from lumen_sim.kpi.capacity_gap import capacity_gap, capacity_gap_levers
 from lumen_sim.powerflow.validate import PowerflowResult
 from lumen_sim.risk.actions import actions_for_state
 from lumen_sim.risk.state_machine import RiskState
+from lumen_sim.scenarios.applicability import ApplicabilityError
 
 router = APIRouter(tags=["runs"])
 manager = RunManager()
@@ -42,6 +47,7 @@ def _status_response(run: Run) -> RunStatusResponse:
         run_id=run.id, scenario_id=run.scenario_id, controller_name=run.controller_name,
         status=run.status, n_ticks=run.n_ticks, ticks_completed=len(run.ticks),
         error=run.error, kpis=run.kpis,
+        city_id=run.ctx.city.id if run.ctx else None, overlay_summary=run.overlay_summary or None,
     )
 
 
@@ -61,10 +67,19 @@ def _check_tick_bounds(run: Run, tick: int) -> None:
              operation_id="create_run")
 def create_run(body: CreateRunRequest) -> RunCreatedResponse:
     try:
-        run = manager.create(body.scenario_id, body.controller_name, body.max_ticks)
+        run = manager.create(
+            body.scenario_id, body.controller_name, body.max_ticks,
+            city_id=body.city_id, baseline=body.baseline, force=body.force,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RunCreatedResponse(run_id=run.id, status=run.status, n_ticks=run.n_ticks)
+    except InvalidCityIdError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ApplicabilityError as exc:
+        raise HTTPException(status_code=422, detail=exc.reason) from exc
+    return RunCreatedResponse(run_id=run.id, status=run.status, n_ticks=run.n_ticks, city_id=body.city_id)
 
 
 @router.get("/runs/{run_id}", response_model=RunStatusResponse, operation_id="get_run")
@@ -145,6 +160,31 @@ def decide_action(run_id: str, body: ActionDecisionRequest) -> ActionDecisionRes
     return ActionDecisionResponse(
         action_id=decision.action_id, decision=decision.decision, tick=decision.tick,
         note=decision.note, decided_at=decision.decided_at,
+    )
+
+
+@router.get("/runs/{run_id}/schedule", response_model=ScheduleResponse, operation_id="get_run_schedule")
+def get_run_schedule(run_id: str, group: str) -> ScheduleResponse:
+    """The rotating-outage schedule's real on/reduced/off blocks for `group` over this run's
+    computed ticks so far (docs/API.md "Rotation timetable") -- derived from `TickRecord.cells`'
+    real served/shed kW (S8 bug fix, Opus review HIGH #6: NOT from a controller's self-reported
+    `forced_off_cell_ids`/`tier_exempt`, which `lumen_milp` never sets and which misrepresented a
+    tier-exempt cell's partial service as fully "off"), honest for whichever controller actually
+    ran. 404 for an unknown run or a `group` with zero matching cells in this run's city."""
+    run = _get_run(run_id)
+    cell_ids = frozenset(c.id for c in run.ctx.city.cells if c.group_id == group)
+    if not cell_ids:
+        raise HTTPException(status_code=404, detail=f"no cells in group {group!r}")
+    # Snapshot once (S8 bug fix, Opus review MEDIUM #11): `run.ticks` is a plain list the run's own
+    # background thread appends to while `status == "running"`, with no lock. Reading it twice
+    # (once to build `blocks`, once via `len()`) could observe two different lengths if a tick
+    # lands in between, making `ticks_completed` disagree with what `blocks` actually covers.
+    ticks = list(run.ticks)
+    blocks = group_schedule_blocks(ticks, cell_ids)
+    return ScheduleResponse(
+        run_id=run_id, group_id=group, cell_ids=sorted(cell_ids),
+        ticks_completed=len(ticks), horizon_ticks=run.n_ticks,
+        blocks=[ScheduleBlockResponse(**asdict(b)) for b in blocks],
     )
 
 
