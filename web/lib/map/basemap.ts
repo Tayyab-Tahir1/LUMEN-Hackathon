@@ -45,8 +45,12 @@ export function isOfflineMode(): boolean {
   return process.env.NEXT_PUBLIC_OFFLINE === "1";
 }
 
-export function initialBasemapStyle(): StyleSpecification {
-  return isOfflineMode() ? OFFLINE_ESRI_DARK_GRAY_STYLE : ESRI_DARK_GRAY_STYLE;
+/** `useOffline` defaults to `isOfflineMode()` but is overridable -- the offline tile cache is
+ * Tallinn-only (S8 city-picker follow-up item 3), so a caller rendering another city passes
+ * `false` explicitly even with `NEXT_PUBLIC_OFFLINE=1` set, rather than painting that city with
+ * Tallinn's tiles or a blank raster. */
+export function initialBasemapStyle(useOffline: boolean = isOfflineMode()): StyleSpecification {
+  return useOffline ? OFFLINE_ESRI_DARK_GRAY_STYLE : ESRI_DARK_GRAY_STYLE;
 }
 
 export const OPENFREEMAP_DARK_STYLE = OPENFREEMAP_DARK_STYLE_URL;

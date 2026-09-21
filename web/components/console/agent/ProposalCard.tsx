@@ -14,10 +14,6 @@ interface ProposalCardProps {
   error?: string | null;
 }
 
-/** Used only until `ProposalCard.veto_deadline` exists on the wire — see `vetoSecondsRemaining`'s
- * docstring. Once the field lands this length is never read. */
-const DECORATIVE_VETO_COUNTDOWN_S = 45;
-
 const AUTONOMY_NOTE: Record<string, string> = {
   L0: "Advisory only — the agent cannot act at this autonomy level.",
   L1: "Autonomy L1: nothing is applied until you approve. Approvals, edits and rejections are written to the audit log.",
@@ -32,16 +28,13 @@ const AUTONOMY_NOTE: Record<string, string> = {
 export function ProposalCard({ proposal, onApprove, onReject, pending, error = null }: ProposalCardProps) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
-  const [decorativeSecondsLeft, setDecorativeSecondsLeft] = useState(DECORATIVE_VETO_COUNTDOWN_S);
-  const [realSecondsLeft, setRealSecondsLeft] = useState(() => vetoSecondsRemaining(proposal));
+  const [secondsLeft, setSecondsLeft] = useState(() => vetoSecondsRemaining(proposal) ?? 0);
   const pendingVeto = isPendingVeto(proposal);
-  const secondsLeft = realSecondsLeft ?? decorativeSecondsLeft;
 
   useEffect(() => {
     if (!pendingVeto) return;
     const id = setInterval(() => {
-      setDecorativeSecondsLeft((s) => Math.max(0, s - 1));
-      setRealSecondsLeft(vetoSecondsRemaining(proposal));
+      setSecondsLeft(vetoSecondsRemaining(proposal) ?? 0);
     }, 1000);
     return () => clearInterval(id);
   }, [pendingVeto, proposal]);

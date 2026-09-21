@@ -2,8 +2,15 @@
 
 import { useWelfareQuery } from "@/lib/api/citizenQueries";
 import { Badge } from "@/components/ui/Badge";
+import type { components } from "@/lib/api/types";
 
 const KIND_LABEL: Record<string, string> = { ok: "OK", need_help: "Need help", outage: "Outage", volunteer_ev: "Volunteer EV" };
+
+/** `CheckinResponse.priority` (docs/API.md "Vulnerable segment"): server-computed true iff the
+ * check-in's profile has `medical_dependency: true`. */
+function isPriorityCheckin(entry: components["schemas"]["CheckinResponse"]): boolean {
+  return entry.priority === true;
+}
 
 /** "Welfare" tab, available in both normal and emergency bottom-tab sets (S7 fix round 2, item 1
  * -- check-ins don't wait for the risk state to reach Emergency): counts per cell plus the
@@ -52,7 +59,10 @@ export function WelfareTab({ runId }: { runId: string | null }) {
                 cell {entry.cell_id}
                 {entry.note ? ` — ${entry.note}` : ""}
               </span>
-              <Badge label={KIND_LABEL[entry.kind] ?? entry.kind} tone="crit" outline={false} />
+              <span className="flex shrink-0 items-center gap-1.5">
+                {isPriorityCheckin(entry) && <Badge label="Vulnerable" tone="warn" outline={false} />}
+                <Badge label={KIND_LABEL[entry.kind] ?? entry.kind} tone="crit" outline={false} />
+              </span>
             </li>
           ))}
         </ul>

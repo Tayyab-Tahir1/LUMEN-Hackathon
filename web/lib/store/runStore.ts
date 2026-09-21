@@ -10,6 +10,14 @@ interface RunStoreState {
   runId: string | null;
   scenarioId: string | null;
   controllerName: string | null;
+  /** Which committed city pack the current run belongs to (S8 pilot-fix follow-up: "city picker" is
+   * now in scope, per the supervisor -- see docs/briefs/S8-lumen-web.md's follow-up). Mirrors
+   * `scenarioId`/`controllerName` above: the console page's own `useUrlParam("city", ...)` state is
+   * what actually drives the picker and the city/weather/DER queries immediately on selection; this
+   * store copy is "the city the active run was created against", set alongside the run the same way
+   * `scenarioId`/`controllerName` already are, for any consumer that only has `useRunStore` in
+   * scope and no city prop threaded to it. */
+  cityId: string | null;
   connectionStatus: ConnectionStatus;
   buffer: TickRingBuffer;
   playback: PlaybackState;
@@ -17,7 +25,7 @@ interface RunStoreState {
    * play again, or the playhead is (re)seeked to the latest buffered tick. See S5 fix brief item 4. */
   followLive: boolean;
 
-  setRun: (params: { runId: string; scenarioId: string; controllerName: string; nTicks: number }) => void;
+  setRun: (params: { runId: string; scenarioId: string; controllerName: string; cityId: string; nTicks: number }) => void;
   setConnectionStatus: (status: ConnectionStatus) => void;
   ingestTick: (record: TickRecord) => void;
   dispatchPlayback: (action: PlaybackAction) => void;
@@ -28,16 +36,18 @@ export const useRunStore = create<RunStoreState>((set) => ({
   runId: null,
   scenarioId: null,
   controllerName: null,
+  cityId: null,
   connectionStatus: "idle",
   buffer: createRingBuffer(RING_CAPACITY),
   playback: initialPlaybackState,
   followLive: true,
 
-  setRun: ({ runId, scenarioId, controllerName, nTicks }) =>
+  setRun: ({ runId, scenarioId, controllerName, cityId, nTicks }) =>
     set({
       runId,
       scenarioId,
       controllerName,
+      cityId,
       buffer: createRingBuffer(RING_CAPACITY),
       playback: playbackReducer(initialPlaybackState, { type: "setMaxTick", maxTick: Math.max(0, nTicks - 1) }),
       followLive: true,
@@ -75,6 +85,7 @@ export const useRunStore = create<RunStoreState>((set) => ({
       runId: null,
       scenarioId: null,
       controllerName: null,
+      cityId: null,
       connectionStatus: "idle",
       buffer: createRingBuffer(RING_CAPACITY),
       playback: initialPlaybackState,

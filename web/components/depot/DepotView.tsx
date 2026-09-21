@@ -70,7 +70,15 @@ export function DepotView() {
           {isLoading ? (
             <p className="p-6 text-[13px] text-console-ink-3">Loading depot inventory…</p>
           ) : (
-            <VehicleTable rows={rows} selectedId={selected?.vehicleId ?? null} onSelect={setSelected} />
+            <>
+              {rows.length > 0 && (
+                <p className="border-b border-console-line px-3 py-1.5 text-[10.5px] text-console-ink-3">
+                  Per-vehicle rows are modelled from cluster totals (SoC, bay, state) — the MILP dispatches
+                  clusters, not individual vehicles; there is no per-vehicle telemetry.
+                </p>
+              )}
+              <VehicleTable rows={rows} selectedId={selected?.vehicleId ?? null} onSelect={setSelected} />
+            </>
           )}
         </div>
         {selected && <VehicleDrawer row={selected} onClose={() => setSelected(null)} />}

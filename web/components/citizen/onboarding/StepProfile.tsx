@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useCityQuery } from "@/lib/api/queries";
+import { useCitiesQuery, useCityQuery } from "@/lib/api/queries";
 import { listDistricts, resolveAddress } from "@/lib/citizen/addressResolve";
 import type { ProfileFieldErrors } from "@/lib/citizen/profile";
 import type { CitizenProfile, Language } from "@/lib/citizen/profile";
@@ -23,7 +23,9 @@ interface StepProfileProps {
 /** Onboarding step a: identity + address resolved to cell/district/outage group
  * (docs/briefs/S7-lumen-web.md addendum item 8a). */
 export function StepProfile({ draft, errors, update }: StepProfileProps) {
-  const { data: city } = useCityQuery("tallinn");
+  const cityId = draft.cityId ?? "tallinn";
+  const { data: cities } = useCitiesQuery();
+  const { data: city } = useCityQuery(cityId);
   const districts = useMemo(() => (city ? listDistricts(city) : []), [city]);
   const [addressDraft, setAddressDraft] = useState(draft.address ?? "");
 
@@ -42,8 +44,23 @@ export function StepProfile({ draft, errors, update }: StepProfileProps) {
     });
   }
 
+  // A district/cell resolved against the PREVIOUS city's twin is meaningless once the city changes
+  // -- reset everything address-derived the same way applyAddress already resets on an invalid
+  // district/address, rather than silently keeping a stale cell from a different city's geometry.
+  function changeCity(nextCityId: string) {
+    setAddressDraft("");
+    update({ cityId: nextCityId, address: "", cellId: undefined, districtId: undefined, outageGroup: undefined });
+  }
+
   return (
     <StepShell title="Tell us about your home" subtitle="Used to find your outage group and nearest resilience hub.">
+      <SelectField
+        label="City"
+        value={cityId}
+        onChange={changeCity}
+        options={(cities ?? [{ id: "tallinn", name: "Tallinn" }]).map((c) => ({ value: c.id, label: c.name }))}
+        error={errors.cityId}
+      />
       <TextField
         label="Your name"
         value={draft.name ?? ""}

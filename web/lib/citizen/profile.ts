@@ -33,6 +33,10 @@ export interface V2GConsent {
 
 export interface CitizenProfile {
   id: string;
+  /** Which committed city pack (`GET /cities`) this household's address/cell/district resolve
+   * against -- S8 city-picker round: onboarding was Tallinn-only before Helsinki/Valencia packs
+   * existed. Defaults to `"tallinn"` for every existing flow. */
+  cityId: string;
   name: string;
   address: string;
   cellId: string;
@@ -54,6 +58,12 @@ export interface CitizenProfile {
    * the server-authoritative `GET /consumers/{persona}` payload over the client-side estimate
    * `lib/citizen/energyModel.ts` builds for a real onboarded household. `null` for everyone else. */
   demoPersonaId: string | null;
+  /** The per-profile secret `POST /citizen/profiles` issues once (S8 bug fix, Opus review CRITICAL
+   * #2 -- PII leak): must be echoed back as `X-Profile-Token` on `GET`/`DELETE
+   * /citizen/profiles/{id}`, `GET .../everyday`, and any check-in carrying this `profile_id`. `null`
+   * until the first successful server mirror (`activateProfile`), or for a profile saved before
+   * this field existed. */
+  profileToken: string | null;
   createdAt: string; // ISO
   updatedAt: string; // ISO
 }
@@ -69,6 +79,10 @@ export interface ProfileFieldErrors {
 /** Validates a (possibly partial) draft profile. Empty object means no errors. */
 export function validateProfile(profile: Partial<CitizenProfile>): ProfileFieldErrors {
   const errors: ProfileFieldErrors = {};
+
+  if (!profile.cityId || profile.cityId.trim() === "") {
+    errors.cityId = "Choose a city.";
+  }
 
   if (!profile.name || profile.name.trim() === "") {
     errors.name = "Name is required.";
@@ -148,7 +162,12 @@ const STORAGE_KEY = "lumen.citizen.profile";
  * stale shape from a previous build (a missing field after a schema change, or truly arbitrary
  * JSON) must not be trusted as a `CitizenProfile` just because `JSON.parse` succeeded. Checks the
  * handful of fields the app actually branches on; `validateProfile` already covers value ranges
- * for the fields a user can edit. */
+ * for the fields a user can edit.
+ *
+ * Deliberately does NOT require `cityId`/`profileToken` (S8 city-picker round): a profile saved
+ * before those fields existed is still a perfectly good profile, not a corrupt one -- `loadProfile`
+ * backfills both with safe defaults below rather than this guard rejecting the whole thing and
+ * silently signing a real resident out of their own saved data. */
 function isStoredProfileShape(value: unknown): value is CitizenProfile {
   if (typeof value !== "object" || value === null) return false;
   const p = value as Record<string, unknown>;
@@ -168,13 +187,20 @@ function isStoredProfileShape(value: unknown): value is CitizenProfile {
 }
 
 /** Reads the stored profile. Returns null on any failure (no storage, private browsing, corrupt
- * JSON, or a shape that doesn't look like a `CitizenProfile` any more). */
+ * JSON, or a shape that doesn't look like a `CitizenProfile` any more). Backfills `cityId`/
+ * `profileToken` for a profile saved before those fields existed -- see `isStoredProfileShape`. */
 export function loadProfile(): CitizenProfile | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    return isStoredProfileShape(parsed) ? parsed : null;
+    if (!isStoredProfileShape(parsed)) return null;
+    const raw2 = parsed as unknown as Record<string, unknown>;
+    return {
+      ...parsed,
+      cityId: typeof raw2.cityId === "string" ? raw2.cityId : "tallinn",
+      profileToken: typeof raw2.profileToken === "string" ? raw2.profileToken : null,
+    };
   } catch {
     return null;
   }
@@ -205,6 +231,8 @@ export function createEmptyDraft(): Partial<CitizenProfile> {
     id: crypto.randomUUID(),
     createdAt: now,
     updatedAt: now,
+    cityId: "tallinn",
+    profileToken: null,
     householdSize: 1,
     medicalDependency: false,
     hasPV: false,

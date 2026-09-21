@@ -31,6 +31,8 @@ import {
   useDersQuery,
   useDeleteRunMutation,
   useCityQuery,
+  useCitiesQuery,
+  useCityGridLiveQuery,
 } from "@/lib/api/queries";
 import { useRunStore, selectCurrentTick } from "@/lib/store/runStore";
 import { useRunStream } from "@/lib/store/useRunStream";
@@ -38,8 +40,11 @@ import { fleetStripSelector, gensetFleetSelector, essentialServedSelector } from
 import { riskStateFromOrdinal, modeForRiskState, riskStateLabel } from "@/lib/risk";
 import { survivalRowsFromKpis, capacityRunwayFromBuffer, sourceRowsFromBuffer } from "@/lib/console/deriveConsoleData";
 import { resolveRunCreationRace } from "@/lib/console/runRace";
+import { overlaySummaryLabel } from "@/lib/console/overlaySummary";
+import { dataButtonStatus } from "@/lib/console/dataStatus";
+import { useLiveStatusQuery } from "@/lib/api/queriesS8/live";
 
-const CITY_ID = "tallinn";
+const DEFAULT_CITY = "tallinn";
 const DEFAULT_SCENARIO = "tallinn_coldsnap";
 const DEFAULT_CONTROLLER = "lumen_milp";
 const CONTROLLERS = [
@@ -64,19 +69,37 @@ function useUrlParam(key: string, fallback: string) {
 }
 
 export default function ConsolePage() {
+  const [cityId, setCityId] = useUrlParam("city", DEFAULT_CITY);
   const [scenarioId, setScenarioId] = useUrlParam("scenario", DEFAULT_SCENARIO);
   const [controllerName, setControllerName] = useUrlParam("controller", DEFAULT_CONTROLLER);
+  // Not URL-persisted (unlike city/scenario/controller) -- a baseline run is a one-off comparison
+  // toggle, not a link-shareable console configuration.
+  const [baseline, setBaseline] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
+  // A selected cell/site id belongs to the old city's geometry once the city switches -- an id that
+  // happens to collide in the new twin would silently open the wrong inspector, so clear it rather
+  // than let it dangle (S8 city-picker follow-up item 1: "changing city resets ... selection
+  // state"). Render-phase state adjustment on prop change, not an effect or a ref read (this
+  // codebase's lint config forbids reading refs during render) -- same `useState`-tracks-"last seen
+  // prop value" pattern `MapPanel.tsx` already uses for resetting layer toggles when `mode` changes.
+  const [lastSelectionCityId, setLastSelectionCityId] = useState(cityId);
+  if (lastSelectionCityId !== cityId) {
+    setLastSelectionCityId(cityId);
+    setSelection(null);
+  }
   const [weatherHourIndex, setWeatherHourIndex] = useState(0);
   const [alertsOpen, setAlertsOpen] = useState(false);
   // No read endpoint exists for the agent's own paused state (see usePauseAgentMutation's docstring)
   // — tracked optimistically here, reset to false on scenario/controller change along with the run.
   const [agentPaused, setAgentPaused] = useState(false);
 
-  const { data: city } = useCityQuery(CITY_ID);
-  const { data: scenarios } = useScenariosQuery();
-  const { data: ders } = useDersQuery(CITY_ID, scenarioId);
+  const { data: city } = useCityQuery(cityId);
+  const { data: cities } = useCitiesQuery();
+  const { data: cityGridLive } = useCityGridLiveQuery(cityId);
+  const { data: scenarios } = useScenariosQuery(cityId);
+  const { data: ders } = useDersQuery(cityId, scenarioId);
+  const { data: liveStatus } = useLiveStatusQuery();
   const createRun = useCreateRunMutation();
   const deleteRun = useDeleteRunMutation();
   const runId = useRunStore((s) => s.runId);
@@ -90,6 +113,24 @@ export default function ConsolePage() {
   const { seek } = useRunStream(runId);
   const pauseAgentMutation = usePauseAgentMutation(runId);
 
+  // A scenario applicable for the previous city can be inapplicable for a new one (S8 pilot round
+  // 3: "cold snap is not true for Valencia") -- `POST /runs` now 422s on a non-applicable
+  // (scenario_id, city_id) pair, so switching city while a now-inapplicable scenario stays selected
+  // would otherwise leave the console stuck with no run. Waits for `scenarios` to resolve for the
+  // NEW `cityId` (the query key includes it) before touching `scenarioId`, so this never checks
+  // applicability against the wrong city's list; same render-phase "last seen value" pattern as
+  // `lastSelectionCityId` above, gated on data being present since (unlike that reset) this needs a
+  // fetch to complete before it can decide anything.
+  const [lastScenarioCityId, setLastScenarioCityId] = useState(cityId);
+  if (lastScenarioCityId !== cityId && scenarios) {
+    setLastScenarioCityId(cityId);
+    const current = scenarios.find((s) => s.id === scenarioId);
+    if (!current?.applicable) {
+      const fallback = scenarios.find((s) => s.applicable) ?? scenarios[0];
+      if (fallback) setScenarioId(fallback.id);
+    }
+  }
+
   // Dedupe run creation: a StrictMode double-mount (or a fast scenario/controller flip before the
   // first request lands) must not fire two 288-tick MILP runs, and a slow response for an OLD
   // scenario/controller combo must not clobber a newer one that already resolved. Keyed by combo,
@@ -98,7 +139,7 @@ export default function ConsolePage() {
   const latestRequestIdRef = useRef(0);
 
   useEffect(() => {
-    const key = `${scenarioId}:${controllerName}`;
+    const key = `${cityId}:${scenarioId}:${controllerName}:${baseline}`;
     if (lastRequestedKeyRef.current === key) return;
     const isFirstRun = lastRequestedKeyRef.current === null;
     lastRequestedKeyRef.current = key;
@@ -106,14 +147,15 @@ export default function ConsolePage() {
 
     // Free the abandoned run's MAX_CONCURRENT_RUNS slot immediately (S5 round-4 brief) instead of
     // waiting on the 30-minute reaper — the S5 fix-round report flagged the slot exhaustion this
-    // guards against as a real operational finding, not a hypothetical one.
+    // guards against as a real operational finding, not a hypothetical one. A city switch resets
+    // the run exactly like a scenario/controller switch does (S8 city-picker follow-up item 1).
     const previousRunId = useRunStore.getState().runId;
     if (!isFirstRun && previousRunId) deleteRun.mutate(previousRunId);
 
     const maxTicksParam = new URLSearchParams(window.location.search).get("maxTicks");
     const max_ticks = maxTicksParam ? Number(maxTicksParam) : undefined;
     createRun.mutate(
-      { scenario_id: scenarioId, controller_name: controllerName, max_ticks },
+      { scenario_id: scenarioId, controller_name: controllerName, max_ticks, city_id: cityId, baseline },
       {
         onSuccess: (data) => {
           const outcome = resolveRunCreationRace(requestId, latestRequestIdRef.current, data.run_id);
@@ -121,12 +163,12 @@ export default function ConsolePage() {
             if (outcome.releaseRunId) deleteRun.mutate(outcome.releaseRunId);
             return;
           }
-          setRun({ runId: data.run_id, scenarioId, controllerName, nTicks: data.n_ticks });
+          setRun({ runId: data.run_id, scenarioId, controllerName, cityId, nTicks: data.n_ticks });
         },
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scenarioId, controllerName]);
+  }, [cityId, scenarioId, controllerName, baseline]);
 
   const riskState = riskStateFromOrdinal(currentTick?.risk?.state);
   const mode = modeForRiskState(riskState);
@@ -140,8 +182,29 @@ export default function ConsolePage() {
   const runCompleted = runStatus?.status === "completed";
   const horizonHours = ((runStatus?.n_ticks ?? 288) * 15) / 60;
 
-  const scenarioLabel = scenarios?.find((s) => s.id === scenarioId)?.event_name ?? scenarioId;
+  // `title` is the city-neutral scenario display name (S8 city-picker follow-up item 3) -- unlike
+  // `event_name`/the raw id, it never names a specific city, since the same scenario preset now
+  // runs unchanged on any committed pack (a Helsinki console showing "tallinn_coldsnap" is exactly
+  // what a mentor must not see).
+  const scenarioLabel = scenarios?.find((s) => s.id === scenarioId)?.title ?? scenarioId;
   const degraded = isDegraded(currentTick);
+
+  // Everything the individual feed/baseline/overlay chips used to show in the main row is now
+  // behind one "Data" popover button (supervisor follow-up: those chips, together with the city/
+  // scenario/controller pickers, wrapped the bar onto multiple lines at 1440px). `cityHasGridFeed`
+  // gates BOTH the button's own status text and whether the Elering chip inside the popover (and
+  // the bottom "Elering live" tab, in BottomTabs) render at all -- `GET /live/status` is Estonia-
+  // only infrastructure with no equivalent for Helsinki/Valencia yet.
+  const cityHasGridFeed = cityGridLive?.grid_live != null;
+  const computedDataStatus =
+    liveStatus && cityGridLive
+      ? dataButtonStatus({
+          cityHasGridFeed,
+          elering: cityHasGridFeed ? { ageS: liveStatus.elering.age_s, ok: liveStatus.elering.ok } : null,
+          weather: { ageS: liveStatus.weather.age_s, ok: liveStatus.weather.ok },
+          liveMode: liveStatus.elering.live_mode,
+        })
+      : undefined;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -155,7 +218,16 @@ export default function ConsolePage() {
         maxTick={playback.maxTick}
         live={playback.playing}
         agentAutonomy="L1"
-        scenarios={(scenarios ?? []).map((s) => ({ id: s.id, label: s.event_name }))}
+        cities={(cities ?? []).map((c) => ({ id: c.id, label: c.name }))}
+        cityId={cityId}
+        onCityChange={setCityId}
+        dataStatus={computedDataStatus}
+        showEleringChip={cityHasGridFeed}
+        eleringName={cityGridLive?.tso ?? "Elering"}
+        overlaySummaryLabel={overlaySummaryLabel(runStatus?.overlay_summary ?? null)}
+        baseline={baseline}
+        onToggleBaseline={() => setBaseline((b) => !b)}
+        scenarios={(scenarios ?? []).map((s) => ({ id: s.id, label: s.title, applicable: s.applicable, reason: s.reason ?? null }))}
         scenarioId={scenarioId}
         onScenarioChange={setScenarioId}
         controllers={CONTROLLERS}
@@ -179,10 +251,11 @@ export default function ConsolePage() {
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-[3]">
           <MapPanel
-            cityId={CITY_ID}
+            cityId={cityId}
             mode={mode}
             tick={currentTick}
             runId={runId}
+            ders={ders}
             weatherHourIndex={weatherHourIndex}
             expanded={expanded}
             onToggleExpand={() => setExpanded((v) => !v)}
@@ -223,7 +296,7 @@ export default function ConsolePage() {
             seek(tick);
           }}
           runId={runId}
-          cityId={CITY_ID}
+          cityId={cityId}
           weatherHourIndex={weatherHourIndex}
           onWeatherHourChange={setWeatherHourIndex}
         />

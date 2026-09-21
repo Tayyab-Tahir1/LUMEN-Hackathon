@@ -78,8 +78,20 @@ function LegendGlyph({ kind, shape, bg, ink }: GlyphSwatch) {
   );
 }
 
-export function MapLegend({ mode, expanded, showWelfare }: { mode: MapMode; expanded: boolean; showWelfare?: boolean }) {
+interface MapLegendProps {
+  mode: MapMode;
+  expanded: boolean;
+  showWelfare?: boolean;
+  /** Current map zoom — transport-hub legend rows appear once their markers do (zoom ≥ 13, per
+   * `SMALL_TIER_MIN_ZOOM` in mapLayers.ts), not only in the expanded full-screen map. */
+  zoom?: number;
+}
+
+const TRANSPORT_MIN_ZOOM = 13;
+
+export function MapLegend({ mode, expanded, showWelfare, zoom = 0 }: MapLegendProps) {
   const swatches = mode === "emergency" ? EMERGENCY_SWATCHES : NORMAL_SWATCHES;
+  const showTransportRow = mode === "emergency" && (expanded || zoom >= TRANSPORT_MIN_ZOOM);
   return (
     <div className="absolute bottom-3 left-3 z-10 max-w-[300px] rounded-[var(--radius-md)] border border-console-line bg-console-panel/95 p-2.5 text-[10.5px] text-console-ink-2">
       <ul className="flex flex-col gap-1.5">
@@ -108,12 +120,24 @@ export function MapLegend({ mode, expanded, showWelfare }: { mode: MapMode; expa
             </li>
           ))
         ) : (
-          <li className="flex items-center gap-2">
-            <LegendGlyph label="Hospital" kind="hospital" shape="circle" bg={TIER_COLOR.T0} ink="#ffffff" />
-            <span>Hospital</span>
-            <LegendGlyph label="Fire / Police" kind="police" shape="circle" bg={TIER_COLOR.T0D} ink="#ffffff" />
-            <span>Fire / Police / Ambulance</span>
-          </li>
+          <>
+            <li className="flex items-center gap-2">
+              <LegendGlyph label="Hospital" kind="hospital" shape="circle" bg={TIER_COLOR.T0} ink="#ffffff" />
+              <span>Hospital</span>
+              <LegendGlyph label="Fire / Police" kind="police" shape="circle" bg={TIER_COLOR.T0D} ink="#ffffff" />
+              <span>Fire / Police / Ambulance</span>
+            </li>
+            {showTransportRow && (
+              <li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-console-line pt-1.5">
+                {SITE_ROWS[1].map((g) => (
+                  <span key={g.label} className="flex items-center gap-1.5">
+                    <LegendGlyph {...g} />
+                    {g.label}
+                  </span>
+                ))}
+              </li>
+            )}
+          </>
         )}
         <li className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full" style={{ background: TIER_COLOR.T1 }} />

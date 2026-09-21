@@ -13,6 +13,8 @@
 import type { components } from "@/lib/api/types";
 import type { EvModel } from "./evModels";
 import type { CitizenProfile } from "./profile";
+import { resolveEverydayExtras } from "@/lib/api/queriesS8/everyday";
+import type { EverydayExtras } from "@/lib/api/fixtures/s8/everyday";
 
 type ConsumerPersonaResponse = components["schemas"]["ConsumerPersonaResponse"];
 
@@ -55,6 +57,10 @@ export function energyModelFromPersonaResponse(resp: ConsumerPersonaResponse): E
     pvProductionKwhByHour: resp.pv_production_kwh_by_hour ?? null,
     exportEarningsEur: resp.export_earnings_eur,
     co2AvoidedKgToday: resp.co2_avoided_kg,
+    // `resp` is the real, live `GET /consumers/{persona}` response, which now carries these three
+    // fields for real (docs/API.md "S8 additions · Everyday-mode data") -- `resolveEverydayExtras`
+    // reads them straight off it and only falls back to its fixture if a field is somehow missing.
+    extras: resolveEverydayExtras(resp.pv_production_kwh_by_hour != null, resp),
   };
 }
 
@@ -78,6 +84,10 @@ export interface EverydayEnergyModel {
   pvProductionKwhByHour: number[] | null;
   exportEarningsEur: number;
   co2AvoidedKgToday: number;
+  /** S8 everyday-mode fields (carbon curve, PV forecast band, week-on-week) — real when this model
+   * came from a live persona response, illustrative-fixture otherwise (`buildEnergyModelForProfile`,
+   * no server persona exists for an arbitrary onboarded household). */
+  extras: EverydayExtras;
 }
 
 // Mirrors sim/lumen_sim/api/personas.py's _LOAD_SHAPE/_PRICE_SHAPE exactly -- kept in sync by hand
@@ -179,6 +189,7 @@ export function buildEnergyModelForProfile(
     pvProductionKwhByHour,
     exportEarningsEur,
     co2AvoidedKgToday,
+    extras: resolveEverydayExtras(pvProductionKwhByHour != null),
   };
 }
 

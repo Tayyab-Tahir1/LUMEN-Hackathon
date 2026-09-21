@@ -6,6 +6,7 @@ import {
   essentialServedSelector,
   survivalHoursFromBufferedTicks,
   capacityRunwaySelector,
+  v2gFlexibilityKwSelector,
 } from "./selectors";
 import type { TickRecord } from "./ringBuffer";
 import type { components } from "@/lib/api/types";
@@ -304,5 +305,28 @@ describe("survivalHoursFromBufferedTicks", () => {
       }),
     ];
     expect(survivalHoursFromBufferedTicks(ticks).T2).toBeUndefined();
+  });
+});
+
+describe("v2gFlexibilityKwSelector", () => {
+  it("returns null until the DER inventory has loaded", () => {
+    expect(v2gFlexibilityKwSelector(undefined)).toBeNull();
+  });
+
+  it("sums power_kw x v2g_share across every ev_cluster row, ignoring batteries/gensets", () => {
+    const ders = derInventory([
+      { asset_id: "ev1", cell_id: "c1", kind: "ev_cluster", power_kw: 10_000, v2g_share: 1 },
+      { asset_id: "ev2", cell_id: "c2", kind: "ev_cluster", power_kw: 20_000, v2g_share: 0.5 },
+      { asset_id: "g1", cell_id: "c1", kind: "genset", power_kw: 500 },
+      { asset_id: "b1", cell_id: "c1", kind: "battery", power_kw: 200 },
+    ]);
+    // 10,000 x 1 + 20,000 x 0.5 = 20,000 kW -- gensets/batteries contribute nothing.
+    expect(v2gFlexibilityKwSelector(ders)).toBe(20_000);
+  });
+
+  it("differs per city, catching the old hardcoded '21.4 MW' regressing to the same figure everywhere", () => {
+    const small = derInventory([{ asset_id: "ev1", cell_id: "c1", kind: "ev_cluster", power_kw: 1_000, v2g_share: 1 }]);
+    const large = derInventory([{ asset_id: "ev1", cell_id: "c1", kind: "ev_cluster", power_kw: 50_000, v2g_share: 1 }]);
+    expect(v2gFlexibilityKwSelector(small)).not.toBe(v2gFlexibilityKwSelector(large));
   });
 });

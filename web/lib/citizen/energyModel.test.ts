@@ -84,6 +84,9 @@ describe("energyModelFromPersonaResponse", () => {
       pv_production_kwh_by_hour: null,
       export_earnings_eur: 0,
       co2_avoided_kg: 0,
+      carbon_g_per_kwh_by_hour: Array(24).fill(120),
+      pv_forecast_kw: null,
+      week_on_week: { this_week_kwh: 12, last_week_kwh: 11, delta_pct: 9.1 },
     });
     expect(model.outageGroup).toBe("g4");
     expect(model.shareRing).toEqual(["c2", "c3"]);

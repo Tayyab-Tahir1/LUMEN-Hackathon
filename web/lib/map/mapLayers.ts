@@ -7,7 +7,7 @@ import type { CellStateMap } from "@/lib/store/selectors";
 import type { TickRecord } from "@/lib/store/ringBuffer";
 import { GRID_POINTS, DEPOTS, TRANSPORT_POINTS } from "./fixedMarkers";
 import { ATLAS_PX, markerIconUrl, strokeOnlyIconUrl, arrowIconUrl, type MarkerIconSpec } from "./siteGlyphs";
-import { siteMarkerSpec, smallTierMarkerSpec, DEFENCE_SPEC, dedupeDefenceSites } from "./siteMarkerSpec";
+import { siteMarkerSpec, smallTierMarkerSpec, transportMarkerSpec, TRANSPORT_KIND_SET, DEFENCE_SPEC, dedupeDefenceSites } from "./siteMarkerSpec";
 import { allIslandFlowSegments } from "./islandFlows";
 import { idwGrid, buildWeatherCanvas, type WeatherPoint } from "./weatherRaster";
 
@@ -30,6 +30,11 @@ const HIT_TARGET_RADIUS_PX = 12;
 /** T1 shelter house glyph at expanded zoom ("stroke-only house 9 px expanded" per the site-marker
  * table); the plain 4.4 px dot (already matching spec) stays for the unexpanded console view. */
 const SHELTER_HOUSE_ICON_PX = 9;
+
+/** True once `city.sites` carries at least one S8 transport-hub kind (see `TRANSPORT_KIND_SET`). */
+export function hasRegistryTransportSites(sites: Site[]): boolean {
+  return sites.some((s) => TRANSPORT_KIND_SET.has(s.kind));
+}
 
 export type MapMode = "emergency" | "normal";
 
@@ -192,10 +197,12 @@ function hitTargetLayer(id: string, data: HitTargetDatum[], onClick: (siteId: st
 
 /**
  * T0/T0-D site pictograms, T1 shelters (dot at console zoom, stroke-only house at expanded zoom),
- * and pharmacy/fuel/supermarket/industrial/charger small-tier pictograms (zoom ≥ 13 only, charger
- * gated additionally on the Chargers layer toggle) — see the "Site markers" table in
- * docs/design/README.md. A shared invisible hit-target layer guarantees a ≥ 24 px click/hover target
- * for every marker here regardless of its drawn size.
+ * pharmacy/fuel/supermarket/industrial/charger small-tier pictograms and transport hubs (airport,
+ * port, rail/bus terminal, tram depot — zoom ≥ 13 only, charger gated additionally on the Chargers
+ * layer toggle) — see the "Site markers" table in docs/design/README.md. A shared invisible
+ * hit-target layer guarantees a ≥ 24 px click/hover target for every marker here regardless of its
+ * drawn size; transport hubs share the `sites-icons`/`sites-hit-target` layer ids so they pick up
+ * the existing `siteHoverContent` hover card for free.
  */
 export function buildSitesLayer(sites: Site[], expanded: boolean, zoom: number, chargersEnabled: boolean, onClick: (siteId: string) => void) {
   const circleSize = expanded ? T0_ICON_SIZE.expanded : T0_ICON_SIZE.console;
@@ -215,6 +222,7 @@ export function buildSitesLayer(sites: Site[], expanded: boolean, zoom: number, 
   }
 
   const smallTierIconData: IconDatum[] = [];
+  const transportSites: Site[] = [];
   if (zoom >= SMALL_TIER_MIN_ZOOM) {
     for (const s of sites) {
       if (s.kind === "charger" && !chargersEnabled) continue;
@@ -223,12 +231,38 @@ export function buildSitesLayer(sites: Site[], expanded: boolean, zoom: number, 
       smallTierIconData.push({ id: s.id, lon: s.lon, lat: s.lat, spec, sizePx: SMALL_TIER_ICON_SIZE });
       hitTargets.push({ id: s.id, lon: s.lon, lat: s.lat });
     }
+    for (const s of sites) {
+      const spec = transportMarkerSpec(s);
+      if (!spec) continue;
+      transportSites.push(s);
+      iconData.push({ id: s.id, lon: s.lon, lat: s.lat, spec, sizePx: squareSize });
+      hitTargets.push({ id: s.id, lon: s.lon, lat: s.lat });
+    }
   }
 
   const shelters = sites.filter((s) => s.tier === "T1");
   for (const s of shelters) hitTargets.push({ id: s.id, lon: s.lon, lat: s.lat });
 
   const layers: unknown[] = [iconLayer("sites-icons", iconData), iconLayer("sites-small-tier", smallTierIconData)];
+
+  if (expanded && transportSites.length > 0) {
+    layers.push(
+      new TextLayer<Site>({
+        id: "sites-transport-labels",
+        data: transportSites,
+        getPosition: (s: Site) => [s.lon, s.lat],
+        getText: (s: Site) => s.name,
+        getColor: hexToRgba("#9aa6b6", 1),
+        getSize: 8.5,
+        sizeUnits: "pixels",
+        fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        getPixelOffset: [0, squareSize + 8],
+        background: true,
+        getBackgroundColor: hexToRgba("#0f1216", 0.7),
+        backgroundPadding: [3, 1],
+      }),
+    );
+  }
 
   if (expanded) {
     layers.push(
@@ -333,12 +367,17 @@ interface LabelDatum {
 }
 
 /**
- * Grid supply points (bolt, de-energised look in emergency mode), bus depots and indicative transport
- * hubs — real pictograms ported from `GLYPHS`/`fixed_markers()` in build_realmap.py, replacing the
- * plain coloured dots from S5 round 1/2. Labels (mono 8.5px, INK2) appear under these markers on the
- * expanded map only, per docs/design/README.md.
+ * Grid supply points (bolt, de-energised look in emergency mode) and bus depots — real pictograms
+ * ported from `GLYPHS`/`fixed_markers()` in build_realmap.py, replacing the plain coloured dots from
+ * S5 round 1/2. Labels (mono 8.5px, INK2) appear under these markers on the expanded map only, per
+ * docs/design/README.md.
+ *
+ * `hasRegistrySites` — S8: once the site registry carries real transport-hub sites (airport, port,
+ * rail/bus terminal, tram depot; `buildSitesLayer` draws those, zoom ≥ 13), the indicative
+ * `TRANSPORT_POINTS` placeholders here are redundant and are skipped. Pass `false` (or omit) while a
+ * preset's registry has none yet, so the map isn't left with no transport markers at all mid-rollout.
  */
-export function buildFixedMarkersLayers(mode: MapMode, expanded: boolean) {
+export function buildFixedMarkersLayers(mode: MapMode, expanded: boolean, hasRegistryTransportSites = false) {
   const squareSize = expanded ? SQUARE_ICON_SIZE.expanded : SQUARE_ICON_SIZE.console;
   const gridSpec: MarkerIconSpec =
     mode === "emergency"
@@ -349,13 +388,15 @@ export function buildFixedMarkersLayers(mode: MapMode, expanded: boolean) {
   const iconData: IconDatum[] = [
     ...GRID_POINTS.map((d) => ({ id: `grid-${d.name}`, lon: d.lon, lat: d.lat, spec: gridSpec, sizePx: squareSize })),
     ...DEPOTS.map((d) => ({ id: `depot-${d.name}`, lon: d.lon, lat: d.lat, spec: depotSpec, sizePx: squareSize })),
-    ...TRANSPORT_POINTS.map((d) => ({
-      id: `transport-${d.name}`,
-      lon: d.lon,
-      lat: d.lat,
-      spec: { kind: d.kind, shape: "square" as const, bg: TIER_COLOR[d.tier], ink: "#ffffff" },
-      sizePx: squareSize,
-    })),
+    ...(hasRegistryTransportSites
+      ? []
+      : TRANSPORT_POINTS.map((d) => ({
+          id: `transport-${d.name}`,
+          lon: d.lon,
+          lat: d.lat,
+          spec: { kind: d.kind, shape: "square" as const, bg: TIER_COLOR[d.tier], ink: "#ffffff" },
+          sizePx: squareSize,
+        }))),
   ];
   const markers = iconLayer("fixed-markers", iconData);
   if (!expanded) return [markers];
@@ -363,7 +404,7 @@ export function buildFixedMarkersLayers(mode: MapMode, expanded: boolean) {
   const labelData: LabelDatum[] = [
     ...GRID_POINTS.map((d) => ({ lon: d.lon, lat: d.lat, text: `110 kV · ${d.name}` })),
     ...DEPOTS.map((d) => ({ lon: d.lon, lat: d.lat, text: d.name })),
-    ...TRANSPORT_POINTS.map((d) => ({ lon: d.lon, lat: d.lat, text: d.name })),
+    ...(hasRegistryTransportSites ? [] : TRANSPORT_POINTS.map((d) => ({ lon: d.lon, lat: d.lat, text: d.name }))),
   ];
   const labels = new TextLayer<LabelDatum>({
     id: "fixed-marker-labels",

@@ -43,7 +43,7 @@ export function useAlertsInboxQuery(segment: string | null) {
 
 export function useCreateCheckinMutation() {
   return useMutation({
-    mutationFn: async (body: {
+    mutationFn: async (vars: {
       persona?: string | null;
       profile_id?: string | null;
       cell_id: string;
@@ -51,8 +51,15 @@ export function useCreateCheckinMutation() {
       note?: string | null;
       hub_id?: string | null;
       car_kwh?: number | null;
+      /** Required by the API whenever `profile_id` is set (S8 bug fix, Opus review CRITICAL #2) --
+       * sent as the `X-Profile-Token` header, not part of the JSON body. */
+      profileToken?: string | null;
     }) => {
-      const { data, error } = await apiClient.POST("/citizen/checkins", { body });
+      const { profileToken, ...body } = vars;
+      const { data, error } = await apiClient.POST("/citizen/checkins", {
+        body,
+        params: { header: { "x-profile-token": profileToken ?? null } },
+      });
       if (error) throw error;
       return data;
     },

@@ -42,7 +42,7 @@ function CitizenHomeInner() {
         {inCrisis ? (
           <CrisisHome profile={profile} model={energyModel} hub={hub} alerts={alerts} runId={runId} />
         ) : (
-          <EverydayHome profile={profile} model={energyModel} isOffline={isOffline} lastUpdatedIso={lastUpdatedIso} />
+          <EverydayHome profile={profile} model={energyModel} isOffline={isOffline} lastUpdatedIso={lastUpdatedIso} alerts={alerts} />
         )}
       </div>
       <BottomNav />

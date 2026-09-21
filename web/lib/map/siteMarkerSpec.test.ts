@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { smallTierMarkerSpec } from "./siteMarkerSpec";
+import { smallTierMarkerSpec, transportMarkerSpec } from "./siteMarkerSpec";
 
 describe("smallTierMarkerSpec", () => {
   it("maps pharmacy/fuel to T1 colour", () => {
@@ -16,5 +16,23 @@ describe("smallTierMarkerSpec", () => {
   it("returns null for kinds outside the small-tier set", () => {
     expect(smallTierMarkerSpec({ kind: "hospital", tier: "T0" })).toBeNull();
     expect(smallTierMarkerSpec({ kind: "school", tier: "T1" })).toBeNull();
+  });
+});
+
+describe("transportMarkerSpec (S8 transport hub registry)", () => {
+  it("maps airport/port to a square in the site's own tier colour", () => {
+    expect(transportMarkerSpec({ kind: "airport", tier: "T0D" })).toEqual({ kind: "airport", shape: "square", bg: "#d55181", ink: "#ffffff" });
+    expect(transportMarkerSpec({ kind: "port", tier: "T0D" })?.kind).toBe("port");
+  });
+
+  it("maps rail/bus terminal and tram depot to their site tier", () => {
+    expect(transportMarkerSpec({ kind: "rail_station", tier: "T1" })?.bg).toBe("#d95926");
+    expect(transportMarkerSpec({ kind: "bus", tier: "T1" })?.bg).toBe("#d95926");
+    expect(transportMarkerSpec({ kind: "tram_depot", tier: "T4" })?.bg).toBe("#c98500");
+  });
+
+  it("returns null for non-transport kinds", () => {
+    expect(transportMarkerSpec({ kind: "hospital", tier: "T0" })).toBeNull();
+    expect(transportMarkerSpec({ kind: "pharmacy", tier: "T1" })).toBeNull();
   });
 });

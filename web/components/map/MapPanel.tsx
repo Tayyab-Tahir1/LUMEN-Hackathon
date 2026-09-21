@@ -9,6 +9,8 @@ import type { Map as MaplibreMapInstance } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCityQuery, useWeatherQuery } from "@/lib/api/queries";
 import { useWelfareQuery } from "@/lib/api/citizenQueries";
+import { useHubsQuery } from "@/lib/api/queriesS8/hubs";
+import { buildHubsLayer } from "@/lib/map/hubMarkers";
 import { initialBasemapStyle, isOfflineMode, TALLINN_CENTER, TALLINN_ZOOM } from "@/lib/map/basemap";
 import { useVerifiedVectorUpgrade } from "@/lib/map/useVerifiedVectorUpgrade";
 import {
@@ -17,6 +19,7 @@ import {
   buildSitesLayer,
   buildFeederFlowsLayer,
   buildFixedMarkersLayers,
+  hasRegistryTransportSites,
   buildWeatherRasterLayer,
   buildWelfareLayer,
   buildCellFeatures,
@@ -28,10 +31,14 @@ import {
 } from "@/lib/map/mapLayers";
 import { hoverContentFor, type HoverCardContent } from "@/lib/map/hoverContent";
 import { useMapSelectionClicks } from "@/lib/map/useMapSelectionClicks";
-import { cellStateSelector, essentialServedSelector, gensetFleetSelector, fleetStripSelector } from "@/lib/store/selectors";
+import { cellStateSelector, essentialServedSelector, gensetFleetSelector, fleetStripSelector, v2gFlexibilityKwSelector } from "@/lib/store/selectors";
 import type { TickRecord } from "@/lib/store/ringBuffer";
 import { asBboxTuple } from "@/lib/api/guards";
+import { formatMw } from "@/lib/format";
 import type { Selection } from "@/lib/console/selection";
+import type { components } from "@/lib/api/types";
+
+type DerInventoryResponse = components["schemas"]["DerInventoryResponse"];
 import { LayersBox } from "./LayersBox";
 import { MapLegend } from "./MapLegend";
 import { MapHoverCard } from "./MapHoverCard";
@@ -63,6 +70,9 @@ interface MapPanelProps {
   inspector?: React.ReactNode;
   /** Drives the bottom-right agent proposal stack — `null` while no run is selected. */
   runId: string | null;
+  /** Run-invariant DER inventory for this city/scenario, for the normal-mode summary chip's real
+   * per-city V2G flexibility figure (`undefined` while loading). */
+  ders?: DerInventoryResponse;
   /** Hour index (0-71) into the 72 h weather forecast, shared with the normal-mode Weather bottom
    * tab's scrubber so both read the same hour. */
   weatherHourIndex: number;
@@ -81,12 +91,14 @@ export function MapPanel({
   selection,
   inspector,
   runId,
+  ders,
   weatherHourIndex,
   degraded = false,
 }: MapPanelProps) {
   const { data: city } = useCityQuery(cityId);
   const { data: weather } = useWeatherQuery(cityId);
   const { data: welfare } = useWelfareQuery(runId);
+  const { data: hubsResponse } = useHubsQuery(runId);
   const [toggles, setToggles] = useState<MapLayerToggles>(() =>
     mode === "emergency" ? DEFAULT_TOGGLES_EMERGENCY : DEFAULT_TOGGLES_NORMAL,
   );
@@ -106,6 +118,36 @@ export function MapPanel({
     };
   }, [mapInstance]);
 
+  // `initialViewState` below is a fixed, hand-tuned Tallinn framing and only ever applies once, at
+  // mount (react-map-gl semantics) -- switching to a different city pack must refit the view to
+  // THAT city's own bbox instead of leaving the map centred on Tallinn (S8 city-picker follow-up
+  // item 1). Skips exactly one refit -- the very first Tallinn city this panel ever renders -- so
+  // the hand-tuned initial framing above isn't immediately overwritten by a bbox-derived one on
+  // ordinary Tallinn page load. A page loaded directly on a non-Tallinn city (a shared `?city=`
+  // link, or this very screenshot script) must NOT skip its first fit: `initialViewState` is still
+  // Tallinn's hand-tuned center regardless of which city `cityId` names, so without this the map
+  // would silently stay parked over Estonia while deck.gl draws Helsinki/Valencia's real-world cell
+  // geometry nowhere near the visible viewport -- caught via a Valencia screenshot that showed
+  // Tallinn's own place-name tiles under Valencia's cells.
+  const hasRunFitEffectRef = useRef(false);
+  useEffect(() => {
+    if (!mapInstance || !city) return;
+    const isFirstRun = !hasRunFitEffectRef.current;
+    hasRunFitEffectRef.current = true;
+    // Only the very first run, and only when it's Tallinn, reuses the hand-tuned initial framing --
+    // every other case (a later switch back to Tallinn included) must actively re-fit, since the
+    // map may currently be sitting over a different city's location entirely.
+    if (isFirstRun && cityId === "tallinn") return;
+    const [west, south, east, north] = asBboxTuple(city.bbox);
+    mapInstance.fitBounds(
+      [
+        [west, south],
+        [east, north],
+      ],
+      { padding: 48, duration: 800 },
+    );
+  }, [mapInstance, city, cityId]);
+
   // Reset layer toggles to the mode's defaults when the mode itself changes (not on every render) —
   // a render-phase state adjustment rather than an effect, per React's "adjusting state on prop change" guidance.
   if (mode !== togglesMode) {
@@ -113,9 +155,16 @@ export function MapPanel({
     setToggles(mode === "emergency" ? DEFAULT_TOGGLES_EMERGENCY : DEFAULT_TOGGLES_NORMAL);
   }
 
+  // The offline tile cache (`public/basemap/`) was only ever populated for Tallinn's zoom 10-13
+  // extent (S6) -- offline mode on any other city would silently paint blank/wrong tiles, so it
+  // falls back to the online raster (same watchdog-guarded vector-upgrade path every city already
+  // uses) with a visible notice instead (S8 city-picker follow-up item 3).
+  const offlineTilesAvailable = isOfflineMode() && cityId === "tallinn";
+  const offlineRequestedButUnavailable = isOfflineMode() && cityId !== "tallinn";
+
   // Starts on the always-working Esri raster; upgrades to the OpenFreeMap vector style only once a
   // real tile-loaded event confirms it, reverting on a 6s watchdog or a map error. See S5 fix item 1.
-  useVerifiedVectorUpgrade(mapInstance, !isOfflineMode());
+  useVerifiedVectorUpgrade(mapInstance, !offlineTilesAvailable);
 
   // Geometry -> GeoJSON conversion depends only on `city`, never on tick/mode/toggles/selection —
   // memoised separately so picking a cell or advancing playback doesn't rebuild every feature. (S5 fix hygiene.)
@@ -153,14 +202,37 @@ export function MapPanel({
     if (toggles.sites) {
       out.push(...buildSitesLayer(city.sites, expanded, zoom, toggles.chargers, selectSite));
     }
-    out.push(...buildFixedMarkersLayers(mode, expanded));
+    out.push(...buildFixedMarkersLayers(mode, expanded, hasRegistryTransportSites(city.sites)));
     if (toggles.weather && weatherRasterLayer) out.push(weatherRasterLayer);
     if (toggles.welfare) {
       const welfareLayers = buildWelfareLayer(cellsById, welfare);
       if (welfareLayers) out.push(...welfareLayers);
     }
+    if (mode === "emergency" && hubsResponse) {
+      out.push(...buildHubsLayer(hubsResponse.hubs, cellsById, expanded));
+    }
     return out;
-  }, [city, cellFeatures, districtFeatures, cellsById, toggles, cellState, mode, popMax, selectedCellId, islands, selectCell, selectFeeder, selectSite, tick, expanded, zoom, weatherRasterLayer, welfare]);
+  }, [
+    city,
+    cellFeatures,
+    districtFeatures,
+    cellsById,
+    toggles,
+    cellState,
+    mode,
+    popMax,
+    selectedCellId,
+    islands,
+    selectCell,
+    selectFeeder,
+    selectSite,
+    tick,
+    expanded,
+    zoom,
+    weatherRasterLayer,
+    welfare,
+    hubsResponse,
+  ]);
 
   const [hover, setHover] = useState<{ x: number; y: number; content: HoverCardContent } | null>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -193,10 +265,14 @@ export function MapPanel({
   const cellCount = city?.cells.length ?? 0;
   const population = city?.cells.reduce((s, c) => s + c.population_estimate, 0) ?? 0;
   const forcedOffCount = tick?.forced_off_cell_ids.length ?? 0;
+  // Was a hardcoded "21.4 MW" literal regardless of city -- caught because Helsinki and Valencia's
+  // screenshots showed the identical figure despite very different DER inventories (supervisor
+  // follow-up). Omitted (not a fake "0.0 MW") while `ders` hasn't loaded yet.
+  const v2gFlexibilityKw = v2gFlexibilityKwSelector(ders);
   const summaryChip =
     mode === "emergency"
       ? `${islands.length} island${islands.length === 1 ? "" : "s"}${forcedOffCount ? ` · ${forcedOffCount} cells rotation-on` : ""}`
-      : "all cells energised · 21.4 MW V2G flexibility";
+      : `all cells energised${v2gFlexibilityKw != null ? ` · ${formatMw(v2gFlexibilityKw)} V2G flexibility` : ""}`;
 
   const essential = useMemo(() => essentialServedSelector(tick), [tick]);
   const gensets = useMemo(() => gensetFleetSelector(tick), [tick]);
@@ -230,7 +306,7 @@ export function MapPanel({
             setZoom(e.target.getZoom());
           }}
           onZoom={(e: MapEvent) => setZoom(e.target.getZoom())}
-          mapStyle={initialBasemapStyle()}
+          mapStyle={initialBasemapStyle(offlineTilesAvailable)}
           initialViewState={{ longitude: TALLINN_CENTER[0], latitude: TALLINN_CENTER[1], zoom: TALLINN_ZOOM }}
           style={{ width: "100%", height: "100%", filter: degraded ? "grayscale(0.85) contrast(1.05)" : undefined }}
           attributionControl={false}
@@ -242,8 +318,13 @@ export function MapPanel({
             MANUAL MODE — SCADA link lost
           </span>
         )}
+        {offlineRequestedButUnavailable && (
+          <span className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-[var(--radius-sm)] border border-status-warn bg-console-panel/95 px-2 py-1 text-[10.5px] font-medium text-status-warn">
+            No offline tiles for {city?.name ?? "this city"} — using online basemap
+          </span>
+        )}
         <LayersBox toggles={toggles} onChange={(key, value) => setToggles((t) => ({ ...t, [key]: value }))} />
-        <MapLegend mode={mode} expanded={expanded} showWelfare={toggles.welfare} />
+        <MapLegend mode={mode} expanded={expanded} showWelfare={toggles.welfare} zoom={zoom} />
         {inspector}
         <ProposalStack runId={runId} />
         {hover && <MapHoverCard x={hover.x} y={hover.y} content={hover.content} />}

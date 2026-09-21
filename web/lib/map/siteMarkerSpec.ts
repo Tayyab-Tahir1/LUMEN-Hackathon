@@ -48,6 +48,21 @@ export function smallTierMarkerSpec(site: Pick<Site, "kind" | "tier">): MarkerIc
   return { kind, shape: "circle", bg, ink: "#ffffff" };
 }
 
+/** Transport-hub site kinds (S8 registry: `aeroway=aerodrome`, `amenity=ferry_terminal`,
+ * `railway=station`, `amenity=bus_station`, tram depot landuse — see docs/briefs/S8-lumen-sim.md
+ * item 3), matched to the glyphs already used for the S5 indicative `TRANSPORT_POINTS` placeholders
+ * in fixedMarkers.ts, which these `kind` values are expected to replace. */
+export const TRANSPORT_KIND_SET: ReadonlySet<string> = new Set(["airport", "port", "rail_station", "bus", "tram_depot"]);
+
+/** Transport-hub pictogram spec — square in the site's own tier colour (airport/port T0-D, rail
+ * station/bus terminal T1, tram depot T4 per docs/design/README.md's site-marker table), zoom-gated
+ * like the other small-tier kinds per docs/briefs/S8-lumen-web.md item 3. */
+export function transportMarkerSpec(site: Pick<Site, "kind" | "tier">): MarkerIconSpec | null {
+  if (!TRANSPORT_KIND_SET.has(site.kind)) return null;
+  const bg = site.tier in TIER_COLOR ? TIER_COLOR[site.tier] : TIER_COLOR.T1;
+  return { kind: site.kind as GlyphKind, shape: "square", bg, ink: "#ffffff" };
+}
+
 /** Defence (opaque T0D) sites: rotated-square outline + star, one marker per cell — see `site_marker`'s
  * `seen_defence` dedup in build_realmap.py (several defence sites can share one cell). */
 export const DEFENCE_SPEC: MarkerIconSpec = { kind: "defence", shape: "defence", bg: TIER_COLOR.T0D, ink: TIER_COLOR.T0D };

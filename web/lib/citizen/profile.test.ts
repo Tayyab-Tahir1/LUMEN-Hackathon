@@ -11,6 +11,7 @@ import {
 function fullyValidProfile(): CitizenProfile {
   return {
     id: "profile-1",
+    cityId: "tallinn",
     name: "Kadri Tamm",
     address: "Pikk tn 12",
     cellId: "cell-1",
@@ -28,6 +29,7 @@ function fullyValidProfile(): CitizenProfile {
     vehicle: null,
     v2g: null,
     demoPersonaId: null,
+    profileToken: "tok-1",
     createdAt: "2026-09-16T00:00:00.000Z",
     updatedAt: "2026-09-16T00:00:00.000Z",
   };
@@ -64,6 +66,11 @@ describe("validateProfile", () => {
     expect(validateProfile(withPv).pvKwp).toBeDefined();
     expect(validateProfile({ ...withPv, pvKwp: 6.0 }).pvKwp).toBeUndefined();
     expect(validateProfile({ ...withPv, pvKwp: -1 }).pvKwp).toBeDefined();
+  });
+
+  it("requires a city to be chosen", () => {
+    expect(validateProfile({ ...fullyValidProfile(), cityId: "" }).cityId).toBeDefined();
+    expect(validateProfile(fullyValidProfile()).cityId).toBeUndefined();
   });
 
   it("rejects a V2G reserve SoC outside 10-80", () => {
@@ -109,12 +116,24 @@ describe("loadProfile / saveProfile / clearProfile", () => {
     localStorage.setItem("lumen.citizen.profile", JSON.stringify(corrupt));
     expect(loadProfile()).toBeNull();
   });
+
+  it("backfills cityId/profileToken for a profile saved before those fields existed (S8 city-picker round)", () => {
+    const preS8 = fullyValidProfile() as unknown as Record<string, unknown>;
+    delete preS8.cityId;
+    delete preS8.profileToken;
+    localStorage.setItem("lumen.citizen.profile", JSON.stringify(preS8));
+    const loaded = loadProfile();
+    expect(loaded?.cityId).toBe("tallinn");
+    expect(loaded?.profileToken).toBeNull();
+  });
 });
 
 describe("createEmptyDraft", () => {
   it("sets sensible defaults and a fresh id", () => {
     const draft = createEmptyDraft();
     expect(draft.id).toBeTruthy();
+    expect(draft.cityId).toBe("tallinn");
+    expect(draft.profileToken).toBeNull();
     expect(draft.householdSize).toBe(1);
     expect(draft.medicalDependency).toBe(false);
     expect(draft.hasPV).toBe(false);

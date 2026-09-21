@@ -13,6 +13,8 @@ export function createDemoProfile(personaId: DemoPersonaId, persona: ConsumerPer
   const now = new Date().toISOString();
   return {
     id: crypto.randomUUID(),
+    cityId: "tallinn", // the three demo personas (sim/lumen_sim/api/personas.py) are Tallinn-only
+    profileToken: null,
     name: seed.name,
     address: seed.address,
     cellId: persona.cell_id,

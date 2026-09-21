@@ -15,11 +15,34 @@ export function useCityQuery(cityId: string) {
   });
 }
 
-export function useScenariosQuery() {
+/** Every committed city pack (`GET /cities`) -- the city picker's own source list. Discovered fresh
+ * server-side from `sim/data/<city_id>/city.json` each call (docs/API.md), so this never hardcodes which
+ * cities exist beyond a `["tallinn"]` bootstrap fallback for the brief window before the first
+ * response lands. */
+export function useCitiesQuery() {
   return useQuery({
-    queryKey: ["scenarios"],
+    queryKey: ["cities"],
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/scenarios", {});
+      const { data, error } = await apiClient.GET("/cities", {});
+      if (error) throw error;
+      return data;
+    },
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * `city_id` is required, not optional (S8 pilot round 3, "cold snap is not true for Valencia"):
+ * `applicable`/`reason` and `title` are only meaningful for a specific city -- the id changes which
+ * presets are marked applicable and how `title` reads (e.g. "Cold snap (−26 °C)" for Helsinki vs
+ * "Cold snap (−25 °C)" for Tallinn), so every caller must pass the console's actual selected city
+ * rather than relying on the server's own "tallinn" default and risking a stale picker after a city
+ * switch. */
+export function useScenariosQuery(cityId: string) {
+  return useQuery({
+    queryKey: ["scenarios", cityId],
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/scenarios", { params: { query: { city_id: cityId } } });
       if (error) throw error;
       return data;
     },
@@ -29,8 +52,13 @@ export function useScenariosQuery() {
 
 export function useCreateRunMutation() {
   return useMutation({
-    mutationFn: async (body: { scenario_id: string; controller_name: string; max_ticks?: number }) => {
-      const { data, error } = await apiClient.POST("/runs", { body });
+    // `force` (S8 pilot round 3, scenario applicability) bypasses the new 422 the server returns
+    // for a non-applicable (scenario_id, city_id) pair -- optional here since the console never asks
+    // for that bypass itself (its scenario picker only offers applicable presets; see
+    // `TopBar.tsx`'s `disabled`/`reason` option handling), defaulted to `false` so ordinary run
+    // creation is unaffected by the field becoming required on the wire.
+    mutationFn: async (body: { scenario_id: string; controller_name: string; max_ticks?: number; city_id: string; baseline: boolean; force?: boolean }) => {
+      const { data, error } = await apiClient.POST("/runs", { body: { force: false, ...body } });
       if (error) throw error;
       return data;
     },
@@ -188,9 +216,31 @@ export function useGridLiveQuery() {
   });
 }
 
+/** Per-city grid-live wrapper (`GET /cities/{city_id}/grid-live`) -- `grid_live` is a real Elering
+ * snapshot for `tallinn`, `null` with an explanatory `tso`/`note` for every other city (no
+ * Fingrid/REE client integrated yet). Distinct from `useGridLiveQuery` above, which stays
+ * Tallinn-only and untouched for existing callers. */
+export function useCityGridLiveQuery(cityId: string) {
+  return useQuery({
+    queryKey: ["city-grid-live", cityId],
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/cities/{city_id}/grid-live", { params: { path: { city_id: cityId } } });
+      if (error) throw error;
+      return data;
+    },
+    staleTime: 60_000,
+  });
+}
+
+/** No live caller today (`ReplayPage`'s own docstring: the S6 `/compare` shell is unused since the
+ * S8 replay rebuild, kept only in case something else still wants a live compare run -- ask before
+ * deleting). `city_id` is now required on the wire (S8 pilot fixes round 2: `/compare` used to
+ * silently run against Tallinn regardless of body; a non-applicable scenario/city pair now 422s
+ * with the reason instead of ignoring `city_id` and 500ing) -- kept required here rather than
+ * defaulted, so a future caller can't reintroduce the old "always Tallinn" bug by omitting it. */
 export function useCreateCompareMutation() {
   return useMutation({
-    mutationFn: async (body: { scenario_id: string; max_ticks?: number }) => {
+    mutationFn: async (body: { scenario_id: string; city_id: string; max_ticks?: number }) => {
       const { data, error } = await apiClient.POST("/compare", { body });
       if (error) throw error;
       return data;

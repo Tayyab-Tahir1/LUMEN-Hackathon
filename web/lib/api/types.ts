@@ -4,6 +4,170 @@
  */
 
 export interface paths {
+    "/plant/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sessions */
+        get: operations["list_plant_sessions"];
+        put?: never;
+        /**
+         * Create Session
+         * @description Starts a live session. Its id doubles as a run id for every existing `/runs/{id}` route.
+         */
+        post: operations["create_plant_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Session */
+        get: operations["get_plant_session"];
+        put?: never;
+        post?: never;
+        /** Delete Session */
+        delete: operations["delete_plant_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/sessions/{session_id}/ticks/{tick}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Tick
+         * @description The same payload `GET /runs/{id}/ticks/{n}` serves -- this route exists so a client that
+         *     has only the session id does not have to know the two are the same thing.
+         */
+        get: operations["get_plant_session_tick"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/sessions/{session_id}/shadow/{tick}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Shadow Tick
+         * @description The counterfactual for one tick: what this tick would have looked like had the plant done
+         *     what Lumen said. 404 in `closed_loop_der`, where the plant record already is that.
+         */
+        get: operations["get_plant_session_shadow_tick"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/sessions/{session_id}/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Quality
+         * @description Per-point freshness at the latest tick: what is measured, what is stale, what is modelled.
+         */
+        get: operations["get_plant_session_quality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/sessions/{session_id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Session Commands
+         * @description Every command this session produced and what became of it -- the audit log.
+         */
+        get: operations["get_plant_session_commands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ingest Telemetry
+         * @description Batch telemetry from the plant. Token-authenticated, size-capped, rate-limited.
+         */
+        post: operations["ingest_plant_telemetry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plant/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Adapters
+         * @description Which protocols are wired, which are designed but not installed, and what each would cost.
+         *
+         *     Rendered straight into docs/LIVE.md §3; served here so a city engineer can read it from a
+         *     running system rather than a document.
+         */
+        get: operations["list_plant_adapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs": {
         parameters: {
             query?: never;
@@ -124,6 +288,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{run_id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Schedule
+         * @description The rotating-outage schedule's real on/reduced/off blocks for `group` over this run's
+         *     computed ticks so far (docs/API.md "Rotation timetable") -- derived from `TickRecord.cells`'
+         *     real served/shed kW (S8 bug fix, Opus review HIGH #6: NOT from a controller's self-reported
+         *     `forced_off_cell_ids`/`tier_exempt`, which `lumen_milp` never sets and which misrepresented a
+         *     tier-exempt cell's partial service as fully "off"), honest for whichever controller actually
+         *     ran. 404 for an unknown run or a `group` with zero matching cells in this run's city.
+         */
+        get: operations["get_run_schedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs/{run_id}/cells/{cell_id}/shed": {
         parameters: {
             query?: never;
@@ -226,6 +415,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cells/{cell_id}/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cell Group
+         * @description Static twin data (`Cell.group_id`/`district_id`), no run needed -- docs/API.md "Rotation
+         *     timetable".
+         */
+        get: operations["get_cell_group"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cities/{city_id}/ders": {
         parameters: {
             query?: never;
@@ -257,7 +467,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Scenarios */
+        /**
+         * List Scenarios
+         * @description `city_id` (docs/briefs/S8-pilot-scenarios.md item 4) drives each preset's `applicable`/
+         *     `reason`/city-parameterised `title` -- defaults to `"tallinn"` so an existing caller that does
+         *     not pass one keeps seeing exactly what it saw before this round.
+         *
+         *     S8 pilot fix round 2 item 1: an unknown/malformed `city_id` used to 500 (`scenario_description`
+         *     -> `applicability.evaluate` -> `city_meta` raising uncaught) -- checked upfront like every other
+         *     `city_id`-taking endpoint in this file, for a clean 404 instead.
+         */
         get: operations["list_scenarios"];
         put?: never;
         post?: never;
@@ -278,6 +497,10 @@ export interface paths {
          * Get Scenario Capacity Gap
          * @description The capacity-gap KPI (docs/MODEL.md §10a) for a scenario with no run required at all -- the
          *     pitch-slide number the demo can hit instantly instead of waiting on a multi-minute MILP run.
+         *
+         *     S8 pilot fix round 2 item 2: `dana_flood`'s capacity-gap with the default `city_id="tallinn"`
+         *     (the web app's own call shape) used to 500 -- `ApplicabilityError` (not applicable) now maps to
+         *     422 with the reason, same as every other scenario/city-pair-checking endpoint.
          */
         get: operations["get_scenario_capacity_gap"];
         put?: never;
@@ -305,6 +528,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cities/{city_id}/grid-live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get City Grid Live
+         * @description Per-city wrapper (see `CityGridLiveResponse`) -- `/grid/live` below is unchanged and still
+         *     Estonia-only for every existing caller; this is the new per-city shape `lumen-s8-web` gets for
+         *     a city picker that needs to know whether live grid data even exists for the selected city.
+         */
+        get: operations["get_city_grid_live"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/grid/live": {
         parameters: {
             query?: never;
@@ -316,6 +561,56 @@ export interface paths {
         get: operations["get_grid_live"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Live Status
+         * @description Per-feed last-fetch/age/ok/stale, plus whether live mode is currently on (docs/API.md "Live
+         *     toggle") -- reads the committed/runtime/last-refreshed snapshot; never fetches over the
+         *     network. `stale` (S8, Opus review MEDIUM #9) is independent of `ok`: a feed can load fine
+         *     (`ok: true`) yet still be old enough to warn about (`age_s > LIVE_FEED_STALE_THRESHOLD_S`).
+         */
+        get: operations["get_live_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Live Feeds
+         * @description Refetches Elering + Open-Meteo live, independently (one's failure doesn't block the other) --
+         *     a failed feed leaves its committed snapshot untouched and reports `stale: true` (docs/API.md
+         *     "Live toggle"). Flips process-wide live mode on once at least one feed actually refreshed.
+         *
+         *     S8 bug fix (Opus review MEDIUM #9): `{"enable": false}` turns live mode back off WITHOUT
+         *     refetching anything -- previously the only way off was a process restart. Both feeds report
+         *     `ok: true, stale: false` in that case (nothing was attempted, nothing failed; their existing
+         *     snapshots are untouched and still valid).
+         */
+        post: operations["refresh_live_feeds"];
         delete?: never;
         options?: never;
         head?: never;
@@ -525,6 +820,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/{run_id}/hubs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Hubs
+         * @description Resilience-hub mobile-EV assignment at tick `t` (default: the run's latest computed tick) --
+         *     docs/API.md "Mobile hub assignment". Recomputed per request from the run's current check-in
+         *     store and the given tick; nothing here is persisted.
+         */
+        get: operations["get_run_hubs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/depots/{city_id}": {
         parameters: {
             query?: never;
@@ -580,9 +897,59 @@ export interface paths {
          * Delete Citizen Profile
          * @description Backs the Settings screen's "delete my data" (S7 fix round item 11): removes the profile
          *     from this demo-scoped store. Idempotent -- deleting an already-gone profile is still a 204,
-         *     since the caller's goal ("this data should not exist") is already satisfied.
+         *     since the caller's goal ("this data should not exist") is already satisfied; an already-gone
+         *     profile has nothing left to protect, so it skips the token check that an existing one requires
+         *     (S8 bug fix, Opus review CRITICAL #2).
          */
         delete: operations["delete_citizen_profile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/citizen/profiles/{profile_id}/everyday": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Profile Everyday
+         * @description The profile-based path (docs/API.md "Everyday-mode data"): the same everyday-mode shape
+         *     `GET /consumers/{persona}` returns, grounded in a real stored citizen profile instead of a
+         *     canned demo persona.
+         */
+        get: operations["get_profile_everyday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/citizen/segments/vulnerable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vulnerable Segment
+         * @description The `vulnerable` alert segment's real audience (docs/API.md "Vulnerable segment"): every
+         *     stored profile with `medical_dependency: true` -- lets an operator preview reach before
+         *     `POST /alerts {"segment": "vulnerable", ...}`.
+         *
+         *     S8 bug fix (Opus review CRITICAL #2): unauthenticated by design (an operator preview), so it
+         *     must never return per-person identifiers -- see `VulnerableSegmentResponse`'s docstring. Counts
+         *     per cell only.
+         */
+        get: operations["get_vulnerable_segment"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -604,6 +971,153 @@ export interface paths {
          *     in a normal run.
          */
         post: operations["reset_citizen_store_endpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/templates/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Import Template */
+        get: operations["get_import_template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cities/{city_id}/imports/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import City Data
+         * @description Validates and merges an uploaded CSV (docs/DATA.md / sim/data/templates/README.md). A
+         *     row-level validation failure returns 422 with every bad row's error, not just the first --
+         *     the caller fixes and re-uploads the whole file, nothing is partially merged on a 422.
+         *
+         *     Takes the CSV as the raw request body (`Content-Type: text/csv`, e.g. `curl --data-binary
+         *     @file.csv`) rather than a multipart form field: `python-multipart` (FastAPI's `UploadFile`
+         *     dependency) is not installed and the brief asks not to add a dependency without checking
+         *     first -- see docs/INTEGRATION.md for the one-line multipart upgrade if that's added later.
+         *     Content-Type/size checks and the async body read happen in `_read_bounded_csv_body` (a
+         *     `Depends`, necessarily async); this function itself is a plain sync `def` so its own blocking
+         *     work (CSV parsing, the file-system merge) runs in FastAPI's threadpool, not the event loop.
+         */
+        post: operations["import_city_data"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cities/{city_id}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get City Import History */
+        get: operations["get_city_import_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/report.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run Report Json */
+        get: operations["get_run_report_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/report.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run Report Pdf */
+        get: operations["get_run_report_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Replays
+         * @description Which of the 8 case-library presets already have a replay computed/cached -- no compute
+         *     triggered, no in-memory job-table lookup (disk-only, so this reflects the committed cache even
+         *     for a preset nobody has `POST`ed in this process yet).
+         */
+        get: operations["list_replays"];
+        put?: never;
+        /** Create Replay */
+        post: operations["create_replay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replays/{preset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Replay
+         * @description Never solves (see module docstring): `preset_id` unknown -> 404; no job started and nothing
+         *     cached -> 404 (`POST /replays` first); a background compute is `pending`/`running` -> 202 with
+         *     a coarse `progress`; `failed` -> 500 with the error detail; `completed` -> 200 with the full
+         *     replay payload (docs/API.md "Replays" shape), read from memory if this process computed it or
+         *     from the on-disk cache otherwise. No `response_model` -- the 200 body is an arbitrary-shaped
+         *     replay payload, not one fixed schema, so it is returned as a plain dict rather than filtered
+         *     through a pydantic model (the 202 body is still schema-shaped, via `.model_dump()`).
+         */
+        get: operations["get_replay"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -861,6 +1375,18 @@ export interface components {
             /** Site Ids */
             site_ids?: string[];
         };
+        /**
+         * CellGroupResponse
+         * @description `GET /cells/{cell_id}/group`: static twin data, no run needed.
+         */
+        CellGroupResponse: {
+            /** Cell Id */
+            cell_id: string;
+            /** Group Id */
+            group_id: string;
+            /** District Id */
+            district_id: string;
+        };
         /** CellOverrideResponse */
         CellOverrideResponse: {
             /** Cell Id */
@@ -959,6 +1485,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Priority
+             * @default false
+             */
+            priority: boolean;
         };
         /** CitizenAnswerResponse */
         CitizenAnswerResponse: {
@@ -966,6 +1497,70 @@ export interface components {
             grounded: boolean;
             /** Answer */
             answer: string;
+        };
+        /**
+         * CitizenProfileCreatedResponse
+         * @description `POST /citizen/profiles`'s response only (S8 bug fix, Opus review CRITICAL #2):
+         *     `profile_token` is the per-profile secret the caller must echo back as `X-Profile-Token` for
+         *     every `GET`/`DELETE /citizen/profiles/{id}`, `GET .../everyday`, and any check-in carrying this
+         *     `profile_id` -- issued once, here, and never re-served by `GET /citizen/profiles/{id}` (which
+         *     still returns the plain `CitizenProfileResponse`, so reading a profile back can never leak the
+         *     token needed to read/delete it).
+         */
+        CitizenProfileCreatedResponse: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Cell Id */
+            cell_id: string;
+            /** District Id */
+            district_id: string;
+            /** Outage Group */
+            outage_group: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "et" | "ru" | "en" | "uk";
+            /** Household Size */
+            household_size: number;
+            /** Medical Dependency */
+            medical_dependency: boolean;
+            /**
+             * Home Type
+             * @enum {string}
+             */
+            home_type: "flat" | "house";
+            /**
+             * Heating
+             * @enum {string}
+             */
+            heating: "district" | "heat_pump" | "electric" | "gas";
+            /** Has Pv */
+            has_pv: boolean;
+            /** Pv Kwp */
+            pv_kwp?: number | null;
+            /** Has Battery */
+            has_battery: boolean;
+            /** Battery Kwh */
+            battery_kwh?: number | null;
+            vehicle?: components["schemas"]["CitizenVehicleProfile"] | null;
+            v2g?: components["schemas"]["CitizenV2GConsent"] | null;
+            /** Profile Id */
+            profile_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Profile Token */
+            profile_token: string;
         };
         /**
          * CitizenProfileRequest
@@ -1160,12 +1755,58 @@ export interface components {
                 number
             ] | null;
         };
+        /**
+         * CityGridLiveResponse
+         * @description Per-city wrapper around `EleringSnapshot` (S8 pilot fix round 1 Phase B item 13): Elering is
+         *     Estonia's TSO and has no equivalent public feed integrated for Helsinki (Fingrid) or Valencia
+         *     (REE) yet, so `grid_live` is `null` with `note` explaining why for every city but Tallinn,
+         *     instead of the endpoint 404ing or fabricating a number.
+         */
+        CityGridLiveResponse: {
+            /** City Id */
+            city_id: string;
+            /** Tso */
+            tso: string | null;
+            grid_live: components["schemas"]["EleringSnapshot"] | null;
+            /** Note */
+            note: string | null;
+        };
         /** CitySummary */
         CitySummary: {
             /** Id */
             id: string;
             /** Name */
             name: string;
+        };
+        /** CommandRow */
+        CommandRow: {
+            /** Tick */
+            tick: number;
+            /** Command Id */
+            command_id: string;
+            /** Command Class */
+            command_class: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason?: string | null;
+            /** Sink */
+            sink?: string | null;
+            /** At */
+            at?: string | null;
+        };
+        /** CommandsResponse */
+        CommandsResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Commands */
+            commands: components["schemas"]["CommandRow"][];
         };
         /** CompareCreatedResponse */
         CompareCreatedResponse: {
@@ -1226,6 +1867,11 @@ export interface components {
             export_earnings_eur: number;
             /** Co2 Avoided Kg */
             co2_avoided_kg: number;
+            /** Carbon G Per Kwh By Hour */
+            carbon_g_per_kwh_by_hour: number[];
+            /** Pv Forecast Kw */
+            pv_forecast_kw?: number[] | null;
+            week_on_week: components["schemas"]["WeekOnWeek"];
         };
         /** CreateCompareRequest */
         CreateCompareRequest: {
@@ -1233,6 +1879,17 @@ export interface components {
             scenario_id: string;
             /** Max Ticks */
             max_ticks?: number | null;
+            /**
+             * City Id
+             * @description which committed city pack to run on
+             * @default tallinn
+             */
+            city_id: string;
+        };
+        /** CreateReplayRequest */
+        CreateReplayRequest: {
+            /** Preset Id */
+            preset_id: string;
         };
         /** CreateRunRequest */
         CreateRunRequest: {
@@ -1248,6 +1905,65 @@ export interface components {
              * @description cap the run short of the scenario's full horizon (demo/smoke use)
              */
             max_ticks?: number | null;
+            /**
+             * City Id
+             * @description which committed city pack to run on
+             * @default tallinn
+             */
+            city_id: string;
+            /**
+             * Baseline
+             * @description true skips this city's bring-your-data overlay and runs the untouched OSM pack
+             * @default false
+             */
+            baseline: boolean;
+            /**
+             * Force
+             * @description true bypasses scenario_id/city_id applicability (scenarios.applicability) -- without it, a non-applicable pair (e.g. tallinn_coldsnap on valencia) 422s with the reason
+             * @default false
+             */
+            force: boolean;
+        };
+        /** CreateSessionRequest */
+        CreateSessionRequest: {
+            /**
+             * Scenario Id
+             * @default tallinn_coldsnap
+             */
+            scenario_id: string;
+            /**
+             * Controller Name
+             * @default lumen_milp
+             */
+            controller_name: string;
+            /**
+             * Plant Kind
+             * @default gateway
+             * @enum {string}
+             */
+            plant_kind: "simulated" | "replay" | "gateway";
+            /**
+             * Mode
+             * @default advisory
+             * @enum {string}
+             */
+            mode: "shadow" | "advisory" | "closed_loop_der";
+            /** Point Map */
+            point_map?: string | null;
+            /** Replay Path */
+            replay_path?: string | null;
+            /** Allow List */
+            allow_list?: string[];
+            /**
+             * Max Ticks
+             * @default 96
+             */
+            max_ticks: number;
+            /**
+             * Accel
+             * @default 1
+             */
+            accel: number;
         };
         /** DemandBandPoint */
         DemandBandPoint: {
@@ -1407,6 +2123,19 @@ export interface components {
             /** Cell Ids */
             cell_ids?: string[];
         };
+        /** EleringFeedStatus */
+        EleringFeedStatus: {
+            /** Last Fetch */
+            last_fetch: string | null;
+            /** Age S */
+            age_s: number | null;
+            /** Ok */
+            ok: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Live Mode */
+            live_mode: boolean;
+        };
         /**
          * EleringSnapshot
          * @description The most recent real (not planned) system reading, plus the matching NPS spot price.
@@ -1513,6 +2242,58 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HubQueueEntry */
+        HubQueueEntry: {
+            /** Vehicle Id */
+            vehicle_id: string;
+            /** Distance Km */
+            distance_km: number;
+        };
+        /** HubResponse */
+        HubResponse: {
+            /** Hub Id */
+            hub_id: string;
+            /** Site Id */
+            site_id: string;
+            /** Name */
+            name: string;
+            /** Cell Id */
+            cell_id: string;
+            /** Tier */
+            tier: string;
+            /** V2G Capable */
+            v2g_capable: boolean;
+            /** Powered */
+            powered: boolean;
+            /** Chargers */
+            chargers: number;
+            /** Assigned */
+            assigned: components["schemas"]["HubVehicleAssignmentResponse"][];
+            /** Kw Committed */
+            kw_committed: number;
+            /** Kwh Committed */
+            kwh_committed: number;
+            /** Queue */
+            queue: components["schemas"]["HubQueueEntry"][];
+        };
+        /** HubVehicleAssignmentResponse */
+        HubVehicleAssignmentResponse: {
+            /** Vehicle Id */
+            vehicle_id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "checkin" | "synthetic";
+            /** Distance Km */
+            distance_km: number;
+            /** Soc Arrival Pct */
+            soc_arrival_pct: number;
+            /** Kw Committed */
+            kw_committed: number;
+            /** Kwh Committed */
+            kwh_committed: number;
+        };
         /**
          * IslandRecord
          * @description One reported island (empty for site-local ticks -- see `TickDispatch.islands`'s docstring):
@@ -1582,6 +2363,50 @@ export interface components {
             after: number;
             /** Unit */
             unit: string;
+        };
+        /** LiveFeedStatus */
+        LiveFeedStatus: {
+            /** Last Fetch */
+            last_fetch: string | null;
+            /** Age S */
+            age_s: number | null;
+            /** Ok */
+            ok: boolean;
+            /** Stale */
+            stale: boolean;
+        };
+        /** LiveRefreshFeedResult */
+        LiveRefreshFeedResult: {
+            /** Ok */
+            ok: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Error */
+            error?: string | null;
+        };
+        /** LiveRefreshRequest */
+        LiveRefreshRequest: {
+            /** Enable */
+            enable?: boolean | null;
+        };
+        /**
+         * LiveRefreshResponse
+         * @description `POST /live/refresh` (docs/API.md "Live toggle"): each feed refreshed independently, one's
+         *     failure never blocks the other.
+         */
+        LiveRefreshResponse: {
+            elering: components["schemas"]["LiveRefreshFeedResult"];
+            weather: components["schemas"]["LiveRefreshFeedResult"];
+            /** Live Mode */
+            live_mode: boolean;
+        };
+        /**
+         * LiveStatusResponse
+         * @description `GET /live/status` (docs/API.md "Live toggle").
+         */
+        LiveStatusResponse: {
+            elering: components["schemas"]["EleringFeedStatus"];
+            weather: components["schemas"]["LiveFeedStatus"];
         };
         /** PlannedAppliedRecord */
         PlannedAppliedRecord: {
@@ -1664,6 +2489,62 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** QualityResponse */
+        QualityResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Tick */
+            tick: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Degraded Cell Ids */
+            degraded_cell_ids: string[];
+            /** Watchdog Tripped */
+            watchdog_tripped: boolean;
+            /** Directive */
+            directive: string | null;
+            /** Points */
+            points: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * ReplayCreatedResponse
+         * @description `POST /replays` (docs/API.md "Replays"): starts (or reuses, if already cached/in-flight) a
+         *     background replay compute -- never blocks the caller, mirroring `RunCreatedResponse`.
+         */
+        ReplayCreatedResponse: {
+            /** Replay Id */
+            replay_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "completed" | "failed";
+        };
+        /** ReplayListEntry */
+        ReplayListEntry: {
+            /** Preset Id */
+            preset_id: string;
+            /** Event Name */
+            event_name: string;
+            /** Cached */
+            cached: boolean;
+            /**
+             * Demo
+             * @default true
+             */
+            demo: boolean;
+            /** Limitation */
+            limitation?: string | null;
+            /**
+             * Proxy
+             * @default false
+             */
+            proxy: boolean;
+        };
         /** RunCreatedResponse */
         RunCreatedResponse: {
             /** Run Id */
@@ -1672,6 +2553,20 @@ export interface components {
             status: string;
             /** N Ticks */
             n_ticks: number;
+            /** City Id */
+            city_id: string;
+        };
+        /**
+         * RunHubsResponse
+         * @description `GET /runs/{id}/hubs` (docs/API.md "Mobile hub assignment").
+         */
+        RunHubsResponse: {
+            /** Run Id */
+            run_id: string;
+            /** Tick */
+            tick: number;
+            /** Hubs */
+            hubs: components["schemas"]["HubResponse"][];
         };
         /** RunStatusResponse */
         RunStatusResponse: {
@@ -1696,6 +2591,12 @@ export interface components {
             kpis?: {
                 [key: string]: unknown;
             } | null;
+            /** City Id */
+            city_id?: string | null;
+            /** Overlay Summary */
+            overlay_summary?: {
+                [key: string]: number;
+            } | null;
         };
         /** ScenarioSummary */
         ScenarioSummary: {
@@ -1703,6 +2604,11 @@ export interface components {
             id: string;
             /** Event Name */
             event_name: string;
+            /**
+             * Title
+             * @description city-neutral display name for a scenario picker, city-parameterised when `?city_id=` is given (e.g. "Cold snap (−26 °C)" for Helsinki) -- unlike `event_name`/`id`, never names a specific city on its own
+             */
+            title: string;
             /** Source */
             source?: string | null;
             /** Event Date */
@@ -1713,6 +2619,74 @@ export interface components {
             as_happened_summary?: string | null;
             /** Current Practice Baseline */
             current_practice_baseline?: string | null;
+            /**
+             * Applicable
+             * @description whether this preset makes sense for the `?city_id=` given (scenarios.applicability)
+             * @default true
+             */
+            applicable: boolean;
+            /**
+             * Reason
+             * @description why `applicable` is false, e.g. 'not a cold-climate design condition'
+             */
+            reason?: string | null;
+        };
+        /** ScheduleBlockResponse */
+        ScheduleBlockResponse: {
+            /** Start Tick */
+            start_tick: number;
+            /**
+             * Start Time
+             * Format: date-time
+             */
+            start_time: string;
+            /** End Tick */
+            end_tick: number;
+            /**
+             * End Time
+             * Format: date-time
+             */
+            end_time: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "on" | "reduced" | "off";
+            /** Fraction Off At Start */
+            fraction_off_at_start: number;
+        };
+        /**
+         * ScheduleResponse
+         * @description `GET /runs/{id}/schedule?group=`: the rotating-outage schedule's real on/off blocks for one
+         *     hashed cell-group, derived from the run's own computed ticks (docs/API.md "Rotation
+         *     timetable").
+         */
+        ScheduleResponse: {
+            /** Run Id */
+            run_id: string;
+            /** Group Id */
+            group_id: string;
+            /** Cell Ids */
+            cell_ids: string[];
+            /** Ticks Completed */
+            ticks_completed: number;
+            /** Horizon Ticks */
+            horizon_ticks: number;
+            /** Blocks */
+            blocks: components["schemas"]["ScheduleBlockResponse"][];
+        };
+        /** SessionResponse */
+        SessionResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Run Id */
+            run_id: string;
+            /** Status */
+            status: string;
+            /** Mode */
+            mode: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * Site
@@ -1746,6 +2720,38 @@ export interface components {
              * @default false
              */
             opaque: boolean;
+        };
+        /** TelemetryRequest */
+        TelemetryRequest: {
+            /** Points */
+            points: components["schemas"]["TelemetryRow"][];
+            /** Session Id */
+            session_id?: string | null;
+        };
+        /** TelemetryResponse */
+        TelemetryResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Accepted */
+            accepted: number;
+            /** Submitted */
+            submitted: number;
+            /** Buffer Tags */
+            buffer_tags: number;
+        };
+        /** TelemetryRow */
+        TelemetryRow: {
+            /** Tag */
+            tag: string;
+            /** Value */
+            value: number | boolean | string;
+            /** Ts */
+            ts: string | number;
+            /**
+             * Quality
+             * @default good
+             */
+            quality: string;
         };
         /** TickRecord */
         TickRecord: {
@@ -1827,6 +2833,30 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VulnerableSegmentCellCount */
+        VulnerableSegmentCellCount: {
+            /** Cell Id */
+            cell_id: string;
+            /** Count */
+            count: number;
+        };
+        /**
+         * VulnerableSegmentResponse
+         * @description `GET /citizen/segments/vulnerable`: the real audience behind the `vulnerable` alert segment --
+         *     every stored profile with `medical_dependency: true` (docs/API.md "Vulnerable segment").
+         *
+         *     S8 bug fix (Opus review CRITICAL #2): this endpoint is unauthenticated (an operator preview),
+         *     so it must never return per-person identifiers -- the old `profile_ids: list[str]` field let
+         *     anyone call it, collect every vulnerable citizen's `profile_id`, and then read/delete their full
+         *     PII via `GET`/`DELETE /citizen/profiles/{id}` (also unauthenticated until this fix). Aggregate
+         *     counts per cell instead -- an operator still learns "how many, where" without a per-person key.
+         */
+        VulnerableSegmentResponse: {
+            /** Count */
+            count: number;
+            /** By Cell */
+            by_cell: components["schemas"]["VulnerableSegmentCellCount"][];
+        };
         /** WeatherSnapshot */
         WeatherSnapshot: {
             /**
@@ -1836,6 +2866,20 @@ export interface components {
             fetched_at: string;
             /** Points */
             points: components["schemas"]["GridPointSeries"][];
+        };
+        /**
+         * WeekOnWeek
+         * @description Illustrative week-over-week usage comparison -- no real multi-week meter history exists in
+         *     this project (docs/API.md "Everyday-mode data"), same documented-synthetic convention as
+         *     `personas._LOAD_SHAPE`.
+         */
+        WeekOnWeek: {
+            /** This Week Kwh */
+            this_week_kwh: number;
+            /** Last Week Kwh */
+            last_week_kwh: number;
+            /** Delta Pct */
+            delta_pct: number;
         };
         /** WelfareCellCount */
         WelfareCellCount: {
@@ -1875,6 +2919,311 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_plant_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"][];
+                };
+            };
+        };
+    };
+    create_plant_session: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-lumen-plant-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plant_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_plant_session: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-lumen-plant-token"?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plant_session_tick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                tick: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TickRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plant_session_shadow_tick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                tick: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TickRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plant_session_quality: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plant_session_commands: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_plant_telemetry: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-lumen-plant-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelemetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_plant_adapters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
     create_run: {
         parameters: {
             query?: never;
@@ -2129,6 +3478,39 @@ export interface operations {
             };
         };
     };
+    get_run_schedule: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     shed_cell: {
         parameters: {
             query?: {
@@ -2312,6 +3694,37 @@ export interface operations {
             };
         };
     };
+    get_cell_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cell_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CellGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_city_ders: {
         parameters: {
             query?: {
@@ -2347,7 +3760,9 @@ export interface operations {
     };
     list_scenarios: {
         parameters: {
-            query?: never;
+            query?: {
+                city_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2363,11 +3778,22 @@ export interface operations {
                     "application/json": components["schemas"]["ScenarioSummary"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     get_scenario_capacity_gap: {
         parameters: {
-            query?: never;
+            query?: {
+                city_id?: string;
+            };
             header?: never;
             path: {
                 scenario_id: string;
@@ -2429,6 +3855,39 @@ export interface operations {
             };
         };
     };
+    get_city_grid_live: {
+        parameters: {
+            query?: {
+                live?: boolean;
+            };
+            header?: never;
+            path: {
+                city_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CityGridLiveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_grid_live: {
         parameters: {
             query?: {
@@ -2447,6 +3906,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EleringSnapshot"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_live_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveStatusResponse"];
+                };
+            };
+        };
+    };
+    refresh_live_feeds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LiveRefreshRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRefreshResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2788,7 +4300,9 @@ export interface operations {
     create_checkin: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-profile-token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2836,6 +4350,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WelfareResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_hubs: {
+        parameters: {
+            query?: {
+                t?: number | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunHubsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2901,7 +4448,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CitizenProfileResponse"];
+                    "application/json": components["schemas"]["CitizenProfileCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2918,7 +4465,9 @@ export interface operations {
     get_citizen_profile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-profile-token"?: string | null;
+            };
             path: {
                 profile_id: string;
             };
@@ -2949,7 +4498,9 @@ export interface operations {
     delete_citizen_profile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-profile-token"?: string | null;
+            };
             path: {
                 profile_id: string;
             };
@@ -2975,6 +4526,59 @@ export interface operations {
             };
         };
     };
+    get_profile_everyday: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-profile-token"?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsumerPersonaResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vulnerable_segment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VulnerableSegmentResponse"];
+                };
+            };
+        };
+    };
     reset_citizen_store_endpoint: {
         parameters: {
             query?: never;
@@ -2990,6 +4594,256 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_import_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_city_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                city_id: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_city_import_history: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                city_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_report_json: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_report_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_replays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayListEntry"][];
+                };
+            };
+        };
+    };
+    create_replay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReplayRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_replay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -53,6 +53,7 @@ export function CrisisActions({ profile, hubId, carKwh }: CrisisActionsProps) {
   function send(kind: "ok" | "need_help" | "outage" | "volunteer_ev") {
     const payload: QueuedCheckin = {
       profile_id: profile.id,
+      profileToken: profile.profileToken,
       cell_id: profile.cellId,
       kind,
       hub_id: kind === "volunteer_ev" ? hubId : undefined,

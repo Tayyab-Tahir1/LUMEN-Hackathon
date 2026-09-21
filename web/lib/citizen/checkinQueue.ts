@@ -11,6 +11,10 @@ export interface QueuedCheckin {
   note?: string | null;
   hub_id?: string | null;
   car_kwh?: number | null;
+  /** Sent as the `X-Profile-Token` header, not part of the JSON body -- required whenever
+   * `profile_id` is set (S8 bug fix, Opus review CRITICAL #2). Queued alongside the rest of the
+   * payload so a check-in made offline still authenticates correctly once replayed. */
+  profileToken?: string | null;
 }
 
 const QUEUE_KEY = "lumen.citizen.checkin-queue";

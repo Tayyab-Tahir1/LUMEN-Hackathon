@@ -16,19 +16,22 @@ import { EleringLiveTab } from "./bottom/EleringLiveTab";
 import { WeatherTab } from "./bottom/WeatherTab";
 import { AgentAuditTab } from "./agent/AgentAuditTab";
 import { WelfareTab } from "./bottom/WelfareTab";
+import { HubsTab } from "./bottom/HubsTab";
+import { OutagesTab } from "./bottom/OutagesTab";
 import { islandsTableFromTick, eventLogFromTicks } from "@/lib/console/islandsAndEvents";
 import { dispatchRowsFromTick, districtPowerflowRows } from "@/lib/console/dispatchTable";
 import { lineLoadingRows } from "@/lib/console/telemetry";
 import { watchlistRowsFromTick } from "@/lib/console/watchlist";
-import { usePowerflowQuery, useCityQuery } from "@/lib/api/queries";
+import { usePowerflowQuery, useCityQuery, useCityGridLiveQuery } from "@/lib/api/queries";
 import type { PlaybackState } from "@/lib/store/playbackReducer";
 import type { TickRecord } from "@/lib/store/ringBuffer";
 
-const EMERGENCY_TABS = ["Event log", "Islands", "Dispatch", "Power flow", "Feeders · pandapower", "Actions", "Welfare", "Agent audit"];
+const EMERGENCY_TABS = ["Event log", "Islands", "Dispatch", "Power flow", "Feeders · pandapower", "Actions", "Welfare", "Hubs", "Outages", "Agent audit"];
 // Welfare in both tab sets (S7 fix round 2, item 1): operators need resident check-ins visible in
 // Watch/Warning too, not only once a run is fully in Emergency -- a `need_help` check-in doesn't
-// wait for the risk state to catch up.
-const NORMAL_TABS = ["Readiness checklist", "Watchlist", "Smart charging", "Elering live", "Weather", "Welfare", "Agent audit"];
+// wait for the risk state to catch up. "Elering live" is appended conditionally below (S8
+// city-picker follow-up item 2) -- a city with no grid feed at all has nothing for that tab to show.
+const NORMAL_TABS_BASE = ["Readiness checklist", "Watchlist", "Smart charging", "Weather", "Welfare", "Agent audit"];
 
 interface BottomTabsProps {
   mode: "emergency" | "normal";
@@ -59,7 +62,12 @@ export function BottomTabs({
   weatherHourIndex,
   onWeatherHourChange,
 }: BottomTabsProps) {
-  const tabs = mode === "emergency" ? EMERGENCY_TABS : NORMAL_TABS;
+  const { data: cityGridLive } = useCityGridLiveQuery(cityId);
+  const cityHasGridFeed = cityGridLive?.grid_live != null;
+  const normalTabs = cityHasGridFeed
+    ? ["Readiness checklist", "Watchlist", "Smart charging", "Elering live", "Weather", "Welfare", "Agent audit"]
+    : NORMAL_TABS_BASE;
+  const tabs = mode === "emergency" ? EMERGENCY_TABS : normalTabs;
   const [active, setActive] = useState(tabs[0]);
   const activeTab = tabs.includes(active) ? active : tabs[0];
 
@@ -100,10 +108,12 @@ export function BottomTabs({
         {activeTab === "Feeders · pandapower" && <FeedersTab rows={feederRows} />}
         {activeTab === "Actions" && <ActionsTab runId={runId} tick={tick?.tick ?? 0} />}
         {activeTab === "Welfare" && <WelfareTab runId={runId} />}
+        {activeTab === "Hubs" && <HubsTab runId={runId} />}
+        {activeTab === "Outages" && <OutagesTab runId={runId} />}
         {activeTab === "Readiness checklist" && <ReadinessChecklistTab runId={runId} />}
         {activeTab === "Watchlist" && <WatchlistTab rows={watchlistRows} />}
         {activeTab === "Smart charging" && <SmartChargingTab tick={tick} />}
-        {activeTab === "Elering live" && <EleringLiveTab />}
+        {activeTab === "Elering live" && <EleringLiveTab cityId={cityId} />}
         {activeTab === "Weather" && <WeatherTab cityId={cityId} hourIndex={weatherHourIndex} onHourChange={onWeatherHourChange} />}
         {activeTab === "Agent audit" && <AgentAuditTab runId={runId} />}
       </div>

@@ -17,7 +17,7 @@ import { StepVehicle } from "./StepVehicle";
 // Field keys each step is responsible for — only these are checked before "Next" advances, so an
 // error on a later step never blocks an earlier one.
 const STEP_FIELD_KEYS = [
-  ["name", "address", "cellId", "districtId", "outageGroup", "language", "householdSize"],
+  ["cityId", "name", "address", "cellId", "districtId", "outageGroup", "language", "householdSize"],
   ["homeType", "heating", "pvKwp", "batteryKwh"],
   ["vehicleModelId", "vehicleYear", "vehicleMinSocAtDeparturePct"],
   ["v2gReserveSocPct"],

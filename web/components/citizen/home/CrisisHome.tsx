@@ -24,10 +24,6 @@ interface CrisisHomeProps {
   runId: string | null;
 }
 
-// Illustrative 2h-on/2h-off rotation over 24 "slots" -- no per-citizen rotation feed exists yet
-// (see OutageStrip's docstring).
-const ROTATION_BLOCKS = Array.from({ length: 24 }, (_, i) => Math.floor(i / 2) % 2 === 0);
-
 /** Consumer home, crisis mode (citizen-crisis.png). Entered when the run's risk state >= Warning,
  * or the demo toggle in StatusHeader. */
 export function CrisisHome({ profile, model, hub, alerts, runId }: CrisisHomeProps) {
@@ -50,12 +46,7 @@ export function CrisisHome({ profile, model, hub, alerts, runId }: CrisisHomePro
       </Card>
 
       <div id="outages">
-        <OutageStrip
-          outageGroup={profile.outageGroup}
-          onUntilLabel="On now"
-          onBlocks={ROTATION_BLOCKS}
-          nextOnLabel="Illustrative rotation — not your exact schedule. Lumen doesn't yet publish a per-address feed."
-        />
+        <OutageStrip outageGroup={profile.outageGroup} runId={runId} />
       </div>
 
       <div id="ev">
@@ -78,7 +69,7 @@ export function CrisisHome({ profile, model, hub, alerts, runId }: CrisisHomePro
         )}
       </div>
 
-      <HubCard hub={hub} />
+      <HubCard hub={hub} runId={runId} />
 
       <div id="alerts">
         {alerts.length > 0 && (

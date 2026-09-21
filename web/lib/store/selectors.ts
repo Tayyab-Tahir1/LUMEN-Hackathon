@@ -118,6 +118,18 @@ export function fleetStripSelector(tick: TickRecord | undefined, ders?: DerInven
   return { enrolled, pluggedIn, v2gAvailable, v2gAvailableKwh, discharging, dischargingKw, busesAtDepot };
 }
 
+/** Rated V2G-capable discharge power across every EV cluster (Σ power_kw × v2g_share, kW) -- the
+ * map header's "N MW V2G flexibility" chip. A run-invariant CAPACITY figure (like `fleetStripSelector`'s
+ * `enrolled`), not gated on live availability/SoC, matching the chip's own "flexibility" framing
+ * (what COULD flow, not what's flowing this tick). `null` until `ders` is supplied -- this used to
+ * be a hardcoded "21.4 MW" string that silently showed the same number on every city regardless of
+ * fleet size (supervisor follow-up: caught because Helsinki/Valencia's screenshots showed the
+ * identical figure despite very different DER inventories). */
+export function v2gFlexibilityKwSelector(ders?: DerInventoryResponse): number | null {
+  if (!ders) return null;
+  return ders.ders.filter((r) => r.kind === "ev_cluster").reduce((s, r) => s + (r.power_kw ?? 0) * (r.v2g_share ?? 0), 0);
+}
+
 export interface GensetFleetRow {
   onCount: number;
   onKw: number;
