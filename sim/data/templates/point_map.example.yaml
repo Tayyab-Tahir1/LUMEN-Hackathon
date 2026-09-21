@@ -1,0 +1,126 @@
+# Lumen point map — external SCADA / CSMS tags -> model fields.
+#
+# This is the only file a city has to write to put its own system behind the plant port
+# (docs/LIVE.md §2). Validate it before wiring anything up:
+#
+#   python -m lumen_sim.plant.point_map data/templates/point_map.example.yaml --city tallinn
+#
+# Every row is: which tag, which model field, what unit it arrives in, how old it may get, and
+# what to do when it is older than that. Nothing else. Unknown cells, unknown assets, duplicate
+# targets and unit/target mismatches are rejected at load time, naming your tag.
+#
+# `unit` may be omitted when the point already arrives in the model's own unit
+# (kW · kWh · °C · 0–1 fraction · bool · OCPP status string).
+#
+# `substitute` is what the estimator does once the point is older than `max_age_s`:
+#   model      — fall back to the city twin's synthetic value for this cell/tier/hour (the twin is
+#                the prior). The cell is still marked degraded, so its commands freeze.
+#   last_good  — hold the last reading that arrived. Use for slow-moving points (fuel, SoC).
+#   fail       — refuse to estimate at all. Use only for a point you would rather stop on than
+#                guess at; the session goes to `failed` and the operator is told which tag.
+#
+# `aliases` are IEC 61850 / CIM names for the same signal. Documentation only — nothing resolves
+# them today; they exist so the map survives a handover to the DSO's own naming.
+
+city_id: tallinn
+description: >
+  Worked example against the bundled Tallinn city pack. Replace every tag with your own; the
+  targets on the right-hand side stay exactly as they are.
+
+points:
+
+  # --- Feeder / breaker state -------------------------------------------------------------
+  # A cell is "energised" when the feeder serving it is live. False puts the cell in the dark
+  # set, which is what the islanding logic and the survival KPIs key off.
+  - tag: ELV.HAAB.F01.CB.Pos
+    target: cell.haabersti-c0.energised
+    source: scada
+    unit: bool           # accepts 1/0, true/false, closed/open, energised/de-energised
+    max_age_s: 120
+    substitute: model
+    aliases: [HAAB_SS1/CBR1.Pos.stVal]
+
+  - tag: ELV.HAAB.F02.CB.Pos
+    target: cell.haabersti-c1.energised
+    max_age_s: 120
+    substitute: model
+
+  # A tie between two cells. False = the tie is out (damaged or open), so no power moves across
+  # it and the two cells cannot pool DER. Cell ids contain "-", so write the pair with "~" when
+  # "a-b" could split more than one way.
+  - tag: ELV.HAAB.TIE.0102.Pos
+    target: feeder.haabersti-c0~haabersti-c1.status
+    max_age_s: 120
+    substitute: last_good
+
+  # --- Demand -----------------------------------------------------------------------------
+  # Per cell, per tier, in whatever unit your historian exports. Anything you do not map is
+  # synthesised by the twin's load model for that cell/tier/hour — a city can start with only
+  # its T0 and T1 metering points mapped and still get a complete state.
+  - tag: ELV.HAAB.F01.P
+    target: cell.haabersti-c0.tier.T1.demand_kw
+    unit: mw
+    max_age_s: 900
+    substitute: model
+
+  - tag: ELV.HAAB.F01.P.RES
+    target: cell.haabersti-c0.tier.T3.demand_kw
+    unit: mw
+    max_age_s: 900
+    substitute: model
+
+  # --- Grid import cap --------------------------------------------------------------------
+  # The TSO/DSO limit the whole city is held to this hour. Elering's live figure, your own
+  # transformer capacity, or a contracted cap.
+  - tag: TSO.TALLINN.IMPORT.LIMIT
+    target: grid.import_cap_kw
+    source: tso
+    unit: mw
+    max_age_s: 3600
+    substitute: last_good
+
+  # --- Weather ----------------------------------------------------------------------------
+  - tag: WX.TLL.T2M
+    target: weather.temp_c
+    source: weather
+    unit: c
+    max_age_s: 3600
+    substitute: model
+
+  # --- DER assets -------------------------------------------------------------------------
+  # EV cluster state of charge, aggregated per cell by the charge point operator. Never
+  # per-vehicle: Lumen only ever sees the pool (docs/PILOT.md §5, privacy).
+  - tag: CSMS.HAAB.POOL0.SOC
+    target: ev_cluster.ev-private-haabersti-c0.soc
+    source: csms
+    unit: percent
+    max_age_s: 600
+    substitute: last_good
+
+  # Genset fuel, as energy. If your tank gauge reports litres, set `scale` to the genset's
+  # kWh-per-litre (≈ 3.5 for a 35 %-efficient diesel set) and leave `unit: kwh`.
+  - tag: HOSP.GEN1.TANK
+    target: genset.genset-osm-way-26856083.fuel_kwh
+    source: bms
+    scale: 3.5
+    unit: kwh
+    max_age_s: 3600
+    substitute: last_good
+
+  # Stationary battery / UPS pack.
+  - tag: CIV.SIREN0.BATT.SOC
+    target: battery.backup-synthetic-siren-0.soc
+    source: bms
+    unit: percent
+    max_age_s: 600
+    substitute: last_good
+
+  # --- Chargers ---------------------------------------------------------------------------
+  # OCPP 2.x StatusNotification connectorStatus, verbatim: Available / Preparing / Charging /
+  # SuspendedEVSE / Finishing / Faulted. A faulted or unplugged charger is never commanded.
+  - tag: CSMS.HAAB.CP001.STATUS
+    target: charger.haabersti-c0-cp1.status
+    source: csms
+    unit: status
+    max_age_s: 300
+    substitute: last_good
