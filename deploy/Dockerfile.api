@@ -33,11 +33,18 @@ RUN pip install --no-cache-dir --no-deps -e ./sim
 
 # Non-root (fix round 1 item 10): a FastAPI process serving HTTP has no business running as root
 # inside the container -- root here only ever bought us not having to think about file ownership.
-RUN useradd --no-create-home --uid 10001 lumen && chown -R lumen:lumen /app
+# `--no-create-home` means there is no writable $HOME, so matplotlib's default config/cache path
+# (~/.config/matplotlib, used by the after-action PDF report generator) fails and falls back to a
+# fresh /tmp dir on every container start; pointing MPLCONFIGDIR at a real, pre-owned directory
+# avoids that permission error and the cold-start cache rebuild on first PDF request.
+RUN useradd --no-create-home --uid 10001 lumen \
+    && mkdir -p /tmp/matplotlib \
+    && chown -R lumen:lumen /app /tmp/matplotlib
 USER lumen
 
 WORKDIR /app/sim
 ENV PYTHONUNBUFFERED=1
+ENV MPLCONFIGDIR=/tmp/matplotlib
 EXPOSE 8000
 
 # compose's `depends_on: condition: service_healthy` (web waits for this, not just "container

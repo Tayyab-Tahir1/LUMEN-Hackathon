@@ -1,0 +1,66 @@
+# Lumen -- the ONLY file (plus .env.example) a teammate needs. No repo checkout, no conda, no
+# node. See TEAM_HANDOVER.md in this same folder for the full walkthrough.
+#
+#   docker compose up          # pulls from GHCR if you have internet, or use `docker load` first
+#   docker compose down        # stop
+#   docker compose down -v     # stop + reset (wipes any run history, see TEAM_HANDOVER.md)
+#
+# No internet at the venue? `docker load -i lumen-s9-amd64.tar` (or the .gz -- docker load reads
+# gzip transparently) loads the exact images this file expects, tagged to match, from the USB
+# stick / AirDropped folder -- then `docker compose up` uses the local images without trying to
+# pull anything.
+services:
+  api:
+    image: ghcr.io/tayyab-tahir1/lumen-api:${LUMEN_IMAGE_TAG:-latest}
+    ports:
+      - "8000:8000"
+    environment:
+      LUMEN_WEB_ORIGIN: "http://localhost:3000"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      LUMEN_TEST: "0"
+      LUMEN_PLANT_TOKEN: "${LUMEN_PLANT_TOKEN:-}"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  web:
+    image: ghcr.io/tayyab-tahir1/lumen-web:${LUMEN_IMAGE_TAG:-latest}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The stage-5 SCADA-emulator beat (docs/LIVE.md "Demo on stage"): `docker compose --profile live
+  # up emulator` after setting LUMEN_PLANT_TOKEN in .env. Everything else ignores this service.
+  emulator:
+    image: ghcr.io/tayyab-tahir1/lumen-api:${LUMEN_IMAGE_TAG:-latest}
+    profiles: ["live"]
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      LUMEN_PLANT_TOKEN: "${LUMEN_PLANT_TOKEN:-}"
+    restart: "no"
+    entrypoint:
+      - python
+      - scripts/scada_emulator.py
+      - --api
+      - http://api:8000
+      - --scenario
+      - tallinn_coldsnap
+      - --controller
+      - lumen_milp
+      - --ticks
+      - "24"
+      - --accel
+      - "900"
+      - --freeze-from
+      - "8"
+      - --freeze-cells
+      - "3"

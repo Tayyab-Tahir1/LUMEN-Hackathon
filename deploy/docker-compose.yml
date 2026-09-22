@@ -5,8 +5,15 @@
 # `OPENAI_API_KEY` is optional -- unset, the Lumen agent falls back to its cached/offline mode
 # (docs/PILOT.md §2's "OpenAI key optional" line); pass it via a `.env` file next to this compose
 # file (docker compose reads `.env` in its own directory automatically) to enable the live LLM.
+#
+# `image:` is set alongside `build:` on both services (S9, docs/briefs/S9-lumen-ship.md deliverable
+# 2) so this same file also drives `docker compose push`/`docker buildx bake` in `deploy/publish.sh`
+# without a second compose file; a plain `docker compose up` with no local images and no `--build`
+# will pull these tags from GHCR instead of building, which is the one-command path a teammate
+# without this repo uses (see deploy/release/docker-compose.yml, the two-file folder we hand out).
 services:
   api:
+    image: ghcr.io/tayyab-tahir1/lumen-api:${LUMEN_IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
@@ -15,6 +22,16 @@ services:
     environment:
       LUMEN_WEB_ORIGIN: "http://localhost:3000"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      # Off by default (S9 deliverable 3): `LUMEN_TEST=1` only exists to expose a test-only reset
+      # endpoint (sim/lumen_sim/api/routes_citizen.py) and must never be reachable in a shipped
+      # image. Explicit here so a stray host env var of the same name can't leak in through
+      # docker compose's default "pass the host's own env through" behaviour.
+      LUMEN_TEST: "0"
+      # Blank unless set in .env -- the API only checks this against an incoming request's token,
+      # so leaving it unset is safe for the default (non-live) `up` and simply means the
+      # `/plant/*` gateway endpoints refuse telemetry (docs/LIVE.md), which nothing calls unless
+      # `--profile live` is also used.
+      LUMEN_PLANT_TOKEN: "${LUMEN_PLANT_TOKEN:-}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
@@ -24,11 +41,13 @@ services:
       retries: 3
 
   web:
+    image: ghcr.io/tayyab-tahir1/lumen-web:${LUMEN_IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
       args:
         NEXT_PUBLIC_API_URL: "http://localhost:8000"
+        NEXT_PUBLIC_OFFLINE: "1"
     ports:
       - "3000:3000"
     depends_on:
@@ -38,3 +57,44 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+  # `docker compose --profile live up` (S9 deliverable 3, docs/LIVE.md "Demo on stage"): a third
+  # process feeding the API over HTTP exactly like a real control room would, reusing the api
+  # image (same lumen_sim install, same deps -- sim/scripts/scada_emulator.py imports lumen_sim
+  # modules directly) with its command overridden. Not part of the default `up` -- most runs of the
+  # demo want the plain twin, not the emulator beat.
+  emulator:
+    image: ghcr.io/tayyab-tahir1/lumen-api:${LUMEN_IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    profiles: ["live"]
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      # Not a required (`:?`) interpolation on purpose: compose validates every service's env
+      # block at parse time regardless of active `--profile`, so a hard requirement here would
+      # break a plain `docker compose build`/`up` (profile-less) for anyone without this var set,
+      # even though the emulator service never runs in that case. The script itself already warns
+      # and degrades to refused (401) telemetry if this is blank (sim/scripts/scada_emulator.py) --
+      # docs/TEAM_HANDOVER.md tells a teammate to set it in `.env` before `--profile live up`.
+      LUMEN_PLANT_TOKEN: "${LUMEN_PLANT_TOKEN:-}"
+    restart: "no"
+    entrypoint:
+      - python
+      - scripts/scada_emulator.py
+      - --api
+      - http://api:8000
+      - --scenario
+      - tallinn_coldsnap
+      - --controller
+      - lumen_milp
+      - --ticks
+      - "24"
+      - --accel
+      - "900"
+      - --freeze-from
+      - "8"
+      - --freeze-cells
+      - "3"

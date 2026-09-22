@@ -11,9 +11,9 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-0f1216?style=for-the-badge&logo=nextdotjs&logoColor=white)](web/)
 [![MapLibre](https://img.shields.io/badge/Map-MapLibre_%2B_deck.gl-2492b5?style=for-the-badge)](docs/design/README.md)
 
-[![Tests](https://img.shields.io/badge/tests-1288_%2B_315_passing-2fa84f?style=flat-square)](sim/tests/)
+[![Tests](https://img.shields.io/badge/tests-1306_%2B_321_passing-2fa84f?style=flat-square)](sim/tests/)
 [![Ruff](https://img.shields.io/badge/ruff-clean-2fa84f?style=flat-square)](sim/)
-[![Status](https://img.shields.io/badge/status-S9_integration_%2B_deploy-fab219?style=flat-square)](docs/PROGRESS.md)
+[![Status](https://img.shields.io/badge/status-S9_frozen_for_the_hack-2fa84f?style=flat-square)](docs/PROGRESS.md)
 [![Hackathon](https://img.shields.io/badge/City_Resilience_Hack-24–25_Sep_2026_·_Tallinn-d55181?style=flat-square)](https://www.tehnopol.ee)
 [![License](https://img.shields.io/badge/license-Apache--2.0-7c8797?style=flat-square)](LICENSE)
 
@@ -103,7 +103,9 @@ help / volunteer my EV". Restoration sequencing and staggered recharge avoid the
 Survival = hours until the first shortfall above 1 % of a tier's demand; it is a step metric, so the MWh figure is the
 one to quote. Lumen burns more diesel than current practice here because it keeps far more load alive; the replay
 reports CO₂ per MWh served and every valuation assumption alongside the numbers. Where Lumen adds nothing, the replay
-says so: with SCADA lost both arms run the same manual procedure, and grid-connected deficit shaving is not modelled yet.
+says so: with SCADA lost both arms run the same manual procedure. For the Estlink import-cap case, grid-connected DER
+(opt-in `grid_connected_der`, S9) lets gensets and packs serve their own cell before the cap sheds load: about
+628 MWh less essential load lost over 48 h, with the diesel cost and CO₂ reported next to it.
 
 ## The two sides of Lumen
 
@@ -178,6 +180,8 @@ lumen/
 ```
 
 ## Quick start
+
+> Just want to run the demo, no repo / conda / Node? See [docs/TEAM_HANDOVER.md](docs/TEAM_HANDOVER.md) — one `docker compose up`, no setup.
 
 ```bash
 # 1. Python side (conda env "lumen", Python 3.12)
@@ -268,7 +272,8 @@ forecast hook is opt-in (`LUMEN_ML_FORECAST=1`). Full method, limitations and fi
 | S6 | Console depth (dispatch, alerts, weather raster, degraded mode) + Lumen Agent | ✅ |
 | S7 | Resident PWA, personas, two-way actions, depot view, ML forecasters + anomaly detector | ✅ |
 | S8 | Replays vs current practice, Helsinki + Valencia city packs, bring-your-data import, plant port for real SCADA / chargers, city-appropriate scenarios | ✅ |
-| S9 | Integration, e2e, offline packaging, public demo deploy + QR | 🟡 in progress |
+| S9 | Integration, deterministic e2e, `make demo` / `make smoke`, Docker images + team handover, grid-connected DER for the import-cap case | ✅ |
+| S9b | Public demo deploy (Vercel + tunnel) + QR | ⬜ optional, needs the API host |
 | S10–S12 | Baseline slide (21 Sep), 7-min pitch, rehearsal, freeze | ⬜ |
 
 ## Hackathon

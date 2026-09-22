@@ -6,6 +6,12 @@ import type { NextConfig } from "next";
 // and the scope differ in nesting depth conventions, so we set it explicitly rather than rely on
 // same-directory default scoping.
 const nextConfig: NextConfig = {
+  // Pruned server output (deploy/Dockerfile.web, S9): `.next/standalone` ships only the trace of
+  // node_modules the server actually needs at runtime instead of the whole tree copied verbatim
+  // -- meaningfully smaller image, which matters for a `docker save` tar handed out on a USB
+  // stick at the venue. `next start` still works unchanged for local dev (this option only
+  // affects `next build`'s output layout).
+  output: "standalone",
   async headers() {
     return [
       {

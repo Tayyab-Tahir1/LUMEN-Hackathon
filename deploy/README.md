@@ -4,10 +4,20 @@ Two images, no cloud dependency (docs/PILOT.md §2, "runs on our premises, offli
 bundles every committed city pack (Tallinn, Helsinki, Valencia) and cached ML artifact, so a fresh
 `up` is a working demo with no internet access required at all after the images are built.
 
-**Validation status**: these Dockerfiles were written and reviewed, not built -- Docker is not
-installed on the machine this brief was built on (docs/briefs/S8-lumen-pilot.md: "Do NOT run
-docker on this machine if it is not installed; then validate the Dockerfiles by lint/reading and
-say so plainly"). What *was* verified without Docker:
+**Validation status (S9, docs/briefs/S9-lumen-ship.md)**: built and run for real, both
+architectures. `docker compose build` succeeds; both containers pass their own `HEALTHCHECK`;
+`sim/scripts/docker_smoke.sh` (16 checks: health, cities, an 8-tick `lumen_milp` run per city, all
+8 replays as cache hits, offline agent proposals, a citizen round trip, the report PDF, `/plant/
+adapters`, the 3 web routes) is 16/16 PASS on this Mac with Wi-Fi off. `linux/amd64` (the
+teammates' primary target, built under QEMU emulation on this arm64 Mac) boots and passes the same
+health checks. See `docs/TEAM_HANDOVER.md` for the no-repo path and `deploy/RELEASE.md` for
+publish/export. The S8 validation below (wheel resolution, dependency-closure test) predates this
+and is kept for the reasoning trail, not because it's still the only evidence.
+
+<details>
+<summary>S8 pre-build validation (superseded by the real build above, kept for context)</summary>
+
+What *was* verified without Docker, before Docker was available:
 
 - Every package in `requirements-api.txt` was resolved and downloaded as a `manylinux_2_28`/
   `manylinux2014` `x86_64`/`cp312` wheel (`pip download --platform ... --only-binary=:all:`) --
@@ -49,6 +59,8 @@ say so plainly"). What *was* verified without Docker:
   those correctly for the container's user automatically, unlike a bind mount of an
   already-existing host directory).
 
+</details>
+
 ## Three commands for a city's IT team
 
 ```bash
@@ -60,6 +72,14 @@ docker compose -f deploy/docker-compose.yml up --build
 
 To stop: `docker compose -f deploy/docker-compose.yml down`.
 
+**No repo checkout at all?** See `docs/TEAM_HANDOVER.md` -- a two-file `docker compose up` (pulls
+from GHCR) or a `docker load` from a tar on a laptop with no internet, either way ending at the
+same three URLs. `deploy/release/` is the folder that gets zipped/exported for that path;
+`deploy/export.sh` builds it (`~/Desktop/lumen-s9-share/` by default, both architectures, tars +
+launchers); `deploy/publish.sh` builds + pushes to GHCR (needs your own `docker login ghcr.io`
+first, see `deploy/RELEASE.md`); `sim/scripts/docker_smoke.sh` is the up → healthcheck → smoke →
+down loop this doc's validation section above ran.
+
 ## Notes
 
 - `OPENAI_API_KEY` is optional. Unset, the Lumen agent falls back to its cached/offline mode
@@ -68,9 +88,14 @@ To stop: `docker compose -f deploy/docker-compose.yml down`.
 - `NEXT_PUBLIC_API_URL` is baked into the web image at *build* time (Next.js convention: anything
   prefixed `NEXT_PUBLIC_` ships in the client bundle, not read at container start). The default in
   `docker-compose.yml` (`http://localhost:8000`) assumes the browser and the containers are on the
-  same machine with both ports published, which is the expected single-site pilot deployment; a
+  same machine with both ports published, which is the expected single-site pilot deployment (and
+  the shape every teammate actually runs -- their own laptop, both ports published locally); a
   city serving the web app from a different host/port needs a different `--build-arg
-  NEXT_PUBLIC_API_URL=...` and image rebuild, not a runtime env change.
+  NEXT_PUBLIC_API_URL=...` and image rebuild, not a runtime env change. `web/next.config.ts` now
+  sets `output: "standalone"` (S9) -- the web image ships a pruned server trace instead of the full
+  `node_modules` tree, which took it from 1.79 GB to 424 MB; `NEXT_PUBLIC_OFFLINE=1` is also baked
+  in by default so the shipped image always serves the basemap from the tiles already committed
+  under `web/public/basemap/` rather than reaching out to a live tile service.
 - The API image has no persistent volume: run history (`api/runs.py`'s `RunManager`) and
   bring-your-data CSV overlays (`sim/data/<city>/overlay/`) live only inside the container and are
   lost on `down` unless a volume is mounted over `/app/sim/data`. Add one before a pilot city

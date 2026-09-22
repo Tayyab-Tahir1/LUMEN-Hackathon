@@ -1,8 +1,7 @@
-# Lumen web (resident PWA + console) image -- standard multi-stage Next.js 16 build, no
-# `output: "standalone"` in next.config.ts (not set there, and this brief does not edit that
-# file), so the final stage ships `node_modules` rather than a pruned standalone bundle. Fine for
-# a single-city pilot deployment; a future optimisation, not required by docs/briefs/
-# S8-lumen-pilot.md deliverable 5.
+# Lumen web (resident PWA + console) image -- multi-stage Next.js 16 build using
+# `output: "standalone"` (web/next.config.ts, S9): the final stage ships the pruned server trace
+# instead of the full `node_modules` tree, which meaningfully shrinks both the registry image and
+# the `docker save` tar handed out on a USB stick at the venue.
 #
 # Build from the REPO ROOT (this Dockerfile COPYs `web/`, a sibling of `deploy/`):
 #   docker build -f deploy/Dockerfile.web \
@@ -10,7 +9,16 @@
 #
 # `NEXT_PUBLIC_API_URL` is inlined into the client bundle at build time (Next.js convention, not
 # read at container start) -- `docker-compose.yml` passes it as a build arg for exactly that
-# reason, not as a run-time environment variable.
+# reason, not as a run-time environment variable. The default below (`localhost:8000`) is correct
+# for the shipped deployment shape: one teammate's laptop runs both containers via
+# `docker compose up` with both ports published, so the browser's own `localhost` always reaches
+# the right place regardless of whose machine it is. Pointing the web image at an API on a
+# *different* host needs a rebuild with a different `--build-arg` (deploy/README.md documents it);
+# that shape is not part of this brief's single-laptop pilot/demo deployment.
+#
+# `NEXT_PUBLIC_OFFLINE=1` is baked in by default (web/lib/map/basemap.ts) so the shipped image
+# always serves the basemap from the tiles already committed under web/public/basemap/ instead of
+# reaching out to a live tile service -- matching docs/PILOT.md's "runs on our premises, offline".
 #
 # Pinned by digest, not just the `22-slim` tag (fix round 1 item 10): the tag is mutable; the
 # digest below is what `22-slim` resolved to on 2026-09-20 (`docker.io/library/node`, resolved via
@@ -25,17 +33,22 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY web .
 ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ARG NEXT_PUBLIC_OFFLINE=1
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ENV NEXT_PUBLIC_OFFLINE=${NEXT_PUBLIC_OFFLINE}
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 FROM node:22-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/.next ./.next
+ENV NEXT_TELEMETRY_DISABLED=1
+# `.next/standalone` already contains its own minimal `node_modules`, `server.js` and a copy of
+# `package.json` -- `.next/static` and `public/` are deliberately NOT included in the standalone
+# trace (Next.js docs, node_modules/next/dist/docs/) and must be copied alongside it by hand.
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
-COPY --from=build --chown=node:node /app/package.json ./package.json
-COPY --from=build --chown=node:node /app/next.config.ts ./next.config.ts
 
 # Non-root (fix round 1 item 10): `node:22-slim` already ships an unprivileged `node` user
 # (uid 1000) for exactly this -- no need to create one.
@@ -49,4 +62,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["node", "-e", "require('http').get('http://localhost:3000', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
 
-CMD ["npm", "run", "start", "--", "--port", "3000"]
+# The standalone server reads its own port from $PORT (Next.js convention), not a CLI flag.
+ENV PORT=3000
+CMD ["node", "server.js"]

@@ -347,3 +347,64 @@ docs/PILOT.md is now the yardstick.
   Helsinki 72 h = 7.6 min (coarser `grid_size_m`); `queue_position`; hub queue semantics + road factor;
   `co2_intensity` None; `use_hub_volunteers=False` invariance test; docker build on a machine that has Docker;
   `make demo` offline check; Vercel + tunnel deploy and QR.
+
+## 2026-09-21/22 — S9 integration, deterministic e2e, packaging, grid-connected DER (workers `lumen-s9-demo`, `-ship` Sonnet; `-prevent` Opus; in parallel)
+Goal set by Tayyab on 21 Sep: "complete for the hackathon", tested end to end, plus a Docker image teammates
+(Intel, Windows 11) can run without him present. Freeze after this session; S10–S12 are pitch and rehearsal only.
+- **Demo / e2e** (`lumen-s9-demo`): `make demo | demo-live | stop | smoke | test | replays` on top of
+  `sim/scripts/demo.sh` (port-busy fail-fast naming the holder, no `--reload`, SIGKILL fallback for the uvicorn
+  shutdown hang, git-ignored `.demo/` pid+log dir); `sim/scripts/smoke_demo.py` = 16 checks (health, cities,
+  scenarios ×3, MILP run ×3, 8/8 replay cache hits, offline agent proposals, citizen round trip, report PDF,
+  plant adapters, three web routes); `docs/DEMO_SETUP.md` + `sim/environment.yml` + `sim/requirements-lock.txt`;
+  `docs/DEMO_SCRIPT.md` with five beats (URL, expected screen, say-line, fallback) — Helsinki beat 4 corrected to
+  `chp_loss` because `heatwave` is not applicable there (would 422); performance guardrail measured: first tick
+  0.8–1.4 s, 24-tick run 13–33 s per city. Flaky `console-s6.spec.ts:13` made deterministic through a
+  `window.__lumenTest` hook (gated `NEXT_PUBLIC_E2E=1`), which exposed a real bug: the centre cell sat under the
+  always-on Viru bus-terminal marker that won the click. Console `?run=<id>` attach mode (skip `POST /runs`,
+  follow the stream, disabled pickers, "attached · live session" chip, error banner naming an unknown id, finished
+  runs jump to their final tick); first e2e pass showed it froze at tick 0 because playback starts paused → fixed.
+  `playwright.config.ts` `workers: 2` to match `LUMEN_MAX_CONCURRENT_RUNS`; `citizen.spec.ts` now fails loudly
+  when the API is not started with `LUMEN_TEST=1`.
+- **Ship** (`lumen-s9-ship`): `deploy/Dockerfile.api` (python:3.12-slim by digest, non-root, HEALTHCHECK,
+  `MPLCONFIGDIR`), `Dockerfile.web` (Next standalone, 1.79 GB → 424 MB), `deploy/docker-compose.yml` (api, web,
+  `emulator` under `--profile live`, `OPENAI_API_KEY` optional and never baked in), `deploy/release/` (compose,
+  `.env.example`, `start.bat`/`stop.bat`/`.sh`, README.txt), `export.sh` → `~/Desktop/lumen-s9-share/`
+  (`lumen-s9-amd64.tar` 393 MB and `-arm64.tar` 390 MB, both images each), `publish.sh` + `RELEASE.md` for
+  ghcr.io (needs Tayyab's `docker login`, not run), `docs/TEAM_HANDOVER.md` (Windows-first, nine sections,
+  beat 5 = emulator → `?run=<session_id>` console). `docs/design/screens/docker-live-degraded.png` captured from
+  the real live flow (final tick: SCADA-lost banner, manual-mode badge, attached chip).
+- **Prevent** (`lumen-s9-prevent`, Opus, timeboxed): grid-connected DER behind `grid_connected_der` (default off,
+  on only for `estlink_import_cap` and `interconnector_loss` via `registry.GRID_CONNECTED_DER_SCENARIO_IDS`):
+  MILP `GensetSpec.grid_parallel_max_kw` rows (MODEL.md §4.3a), `tick_dispatch.grid_connected_dispatch` (DER serves
+  its own energised, un-cut cell first — genset ≤ host-site demand, pack ≤ cell demand, `grid_kw ≥ 0`, no export —
+  and only the remainder enters `enforce_import_cap`), no EV charging in ticks where the cap sheds. Solver pinned
+  `threads=1, random_seed=1`. 18 new tests. Findings written into docs/ENGINE.md: current practice's rotation
+  forces off zero cells on this twin (the deficit is absorbed by comfort load), there was no EV charging load to
+  defer (chargers were zero-demand kinds), and a heuristic-fallback tick drops the relief (0/192 today).
+- **Evidence** (supervisor): `pytest sim/tests -q` 1306 passed, `ruff check sim` clean; web lint, tsc, vitest
+  321/321 (52 files), `npm run build`; Docker: 16/16 smoke from the shared amd64 tar under QEMU on this Mac in
+  74 s (MILP runs 2–4× slower than native, expected); `make demo` + `make smoke` 16/16 PASS in 54 s (localhost
+  only by construction; not yet tried with Wi-Fi physically off — do that once on the stage laptop). Reviews: one
+  Opus review of the engine diff (accept with fixes; all fixed: `REPLAY_CODE_VERSION` not bumped so six caches were
+  stale-but-fresh → bumped to `s9-grid-connected-der` and all eight regenerated; "bit-identical" claim restated as
+  engine-path parity only, since the solver pin moves MILP tie-breaking; two decorative tests made real; tolerance
+  on the charging cliff; site index built once). Playwright (API with `LUMEN_TEST=1`, no reload, quiet machine):
+  18/18 twice in a row plus 3/3 of the cell-click test alone. Two late fixes: `workers: 1` (with two workers the
+  alert-publish request sat in flight past its timeout while another spec held the API's two solve slots), and
+  the cell-click hook now asks deck.gl's own `pickObject` whether the point hits that cell polygon (the metre-based
+  clearance still let the click land on an always-on T0 telecom marker with the Sites layer off).
+- **Headline replay numbers after the S9 regeneration** (vs the S8 cache): cold snap ≈ +1 597 MWh (−0.3 %),
+  T0 6 → 72 h, T0-D 6 → 34 h unchanged; ageing cable +205.5; storm +937; Lviv +288; Valencia +37.2 MWh essential
+  for +38.6 MWh comfort shed (+6 %, the only figure that moved); `estlink_import_cap` 0 → **+628 MWh** essential
+  (T3 719 → 92 MWh unserved, diesel 593 of 2 156 MWh available, V2G 5–7 MW on day 1) and now `demo: true`;
+  `cyber_scada` still no dispatch difference by design.
+- **Decisions**: headline stays unserved essential MWh; the Estlink narrative says "prevent = defer and self-serve",
+  not "fuel runs out"; the share folder lives outside the repo and tars are never committed; registry publish and
+  the public Vercel/tunnel deploy remain optional and user-gated (S9b).
+- **Process notes**: the supervisor started the e2e API with `LUMEN_TEST=0`, which silently 404'd the citizen
+  reset endpoint and made a passing test look like a regression for an hour; the supervisor's full sim suite ran
+  concurrently with a worker's Playwright runs (load average 15) and produced spurious failures on both sides →
+  one heavy suite at a time on this machine. The demo worker's fork reported to the supervisor directly instead of
+  to its parent; harmless here, noted.
+- **Carried to S10+**: Wi-Fi-off run on the stage laptop; registry publish; public deploy + QR; `Stepper.dispatch_once`
+  extraction; replays per city; Fingrid / REE live clients; Valencia historic-centre buildings; hub queue semantics.
