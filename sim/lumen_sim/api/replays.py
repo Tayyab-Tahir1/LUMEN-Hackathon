@@ -66,7 +66,7 @@ _PROGRESS_BY_PHASE: dict[ReplayPhase | None, float] = {None: 0.0, "as_happened":
 # covers formula/constant changes that keep the same shape (e.g. a VoLL constant tweak) -- both
 # feed `_inputs_hash` so either kind of change invalidates the cache.
 REPLAY_SCHEMA_VERSION = 2
-REPLAY_CODE_VERSION = "s8-fix-1-comfort-voll-split"
+REPLAY_CODE_VERSION = "s9-grid-connected-der"
 
 
 # S8 pilot fix round 2 item 7: `_inputs_hash` covered the preset's own fixed fields and every KPI
