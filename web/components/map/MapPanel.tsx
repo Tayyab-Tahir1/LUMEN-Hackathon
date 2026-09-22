@@ -45,17 +45,51 @@ import { MapHoverCard } from "./MapHoverCard";
 import { MapPanelHeader } from "./MapPanelHeader";
 import { ProposalStack } from "@/components/console/agent/ProposalStack";
 
-function DeckOverlay({ layers, onHover }: { layers: unknown[]; onHover: (info: PickingInfo) => void }) {
+function DeckOverlay({
+  layers,
+  onHover,
+  onReady,
+}: {
+  layers: unknown[];
+  onHover: (info: PickingInfo) => void;
+  /** Hands the live overlay to the parent (only used by the NEXT_PUBLIC_E2E test hook, for `pickObject`). */
+  onReady?: (overlay: MapboxOverlay) => void;
+}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const overlay = useControl<MapboxOverlay>(() => new MapboxOverlay({ interleaved: false, layers: layers as any[], onHover }));
   useEffect(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     overlay.setProps({ layers: layers as any[], onHover });
   }, [overlay, layers, onHover]);
+  useEffect(() => {
+    onReady?.(overlay);
+  }, [overlay, onReady]);
   return null;
 }
 
 const HOVER_DELAY_MS = 150;
+
+/** Test-only global hook (S9 fix, docs/briefs/S9-lumen-demo.md item 4): exposes deterministic
+ * screen coordinates for a given cell id so Playwright can click a known cell instead of the
+ * blind centre of the map (flaky when sites/markers happen to sit under that pixel). Only wired
+ * up when `NEXT_PUBLIC_E2E=1`, so it never ships into the real demo build. */
+declare global {
+  interface Window {
+    __lumenTest?: {
+      /** Screen coordinates (viewport-relative, matching Playwright's `page.mouse.click`) for a
+       * cell's centroid, or `null` if the cell is unknown or the map hasn't mounted yet. */
+      cellScreenXY: (cellId: string) => { x: number; y: number } | null;
+      /** The cell nearest the map's fixed initial centre, skipping any cell whose centroid sits
+       * under a site marker (fixed markers -- hospitals, transport hubs, shelters -- render
+       * unconditionally, not gated by the "Sites" toggle, and win the click over the cell polygon
+       * beneath them) — deterministic across runs since it depends only on the committed twin
+       * geometry, not on render timing or icon density. */
+      centerCellId: () => string | null;
+    };
+  }
+}
+
+const isE2E = process.env.NEXT_PUBLIC_E2E === "1";
 
 interface MapPanelProps {
   cityId: string;
@@ -104,6 +138,10 @@ export function MapPanel({
   );
   const [togglesMode, setTogglesMode] = useState<MapMode>(mode);
   const [mapInstance, setMapInstance] = useState<MaplibreMapInstance | null>(null);
+  const overlayRef = useRef<MapboxOverlay | null>(null);
+  const handleOverlayReady = useCallback((overlay: MapboxOverlay) => {
+    overlayRef.current = overlay;
+  }, []);
   const [mapIdle, setMapIdle] = useState(false);
   const [zoom, setZoom] = useState(TALLINN_ZOOM);
   const selectedCellId = selection?.kind === "cell" ? selection.id : null;
@@ -173,6 +211,52 @@ export function MapPanel({
   const cellsById = useMemo(() => new Map((city?.cells ?? []).map((c) => [c.id, c])), [city]);
   const sitesById = useMemo(() => new Map((city?.sites ?? []).map((s) => [s.id, s])), [city]);
   const popMax = useMemo(() => Math.max(1, ...(city?.cells ?? []).map((c) => c.population_estimate)), [city]);
+
+  // `window.__lumenTest` (S9 fix, item 4 above): re-registered whenever the map instance or the
+  // cell lookup changes so it always reflects the live map, never a stale closure.
+  useEffect(() => {
+    if (!isE2E) return;
+    window.__lumenTest = {
+      cellScreenXY: (cellId: string) => {
+        if (!mapInstance) return null;
+        const cell = cellsById.get(cellId);
+        if (!cell) return null;
+        const rect = mapInstance.getContainer().getBoundingClientRect();
+        const point = mapInstance.project([cell.centroid_lon, cell.centroid_lat]);
+        return { x: rect.left + point.x, y: rect.top + point.y };
+      },
+      centerCellId: () => {
+        // Deterministic AND verified: walk cells from the map's fixed centre outwards and return the
+        // first whose projected centroid deck.gl itself would pick as that cell polygon. Anything
+        // that would win the click instead (site icons, their invisible 12 px hit targets, the
+        // always-on fixed markers, a neighbouring cell for a non-convex polygon) is rejected by the
+        // same picking pass the real click goes through, so the test clicks what it thinks it clicks.
+        const overlay = overlayRef.current;
+        if (!mapInstance || !overlay) return null;
+        const container = mapInstance.getContainer();
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        const ranked = [...cellsById.values()]
+          .map((cell) => {
+            const dx = cell.centroid_lon - TALLINN_CENTER[0];
+            const dy = cell.centroid_lat - TALLINN_CENTER[1];
+            return { cell, distSq: dx * dx + dy * dy };
+          })
+          .sort((p, q) => p.distSq - q.distSq);
+        for (const { cell } of ranked) {
+          const point = mapInstance.project([cell.centroid_lon, cell.centroid_lat]);
+          if (point.x < 0 || point.y < 0 || point.x > width || point.y > height) continue;
+          const info = overlay.pickObject({ x: point.x, y: point.y, radius: 0 });
+          const pickedId = (info?.object as { properties?: { id?: string } } | undefined)?.properties?.id;
+          if (info?.layer?.id === "cells" && pickedId === cell.id) return cell.id;
+        }
+        return null;
+      },
+    };
+    return () => {
+      delete window.__lumenTest;
+    };
+  }, [mapInstance, cellsById, sitesById]);
 
   const cellState = useMemo(() => cellStateSelector(tick), [tick]);
   const islands = useMemo(() => tick?.islands ?? [], [tick]);
@@ -311,7 +395,7 @@ export function MapPanel({
           style={{ width: "100%", height: "100%", filter: degraded ? "grayscale(0.85) contrast(1.05)" : undefined }}
           attributionControl={false}
         >
-          <DeckOverlay layers={layers} onHover={handleHover} />
+          <DeckOverlay onReady={handleOverlayReady} layers={layers} onHover={handleHover} />
         </MaplibreMap>
         {degraded && (
           <span className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-[var(--radius-sm)] border border-status-crit bg-console-panel/95 px-2 py-1 text-[10.5px] font-medium text-status-crit">

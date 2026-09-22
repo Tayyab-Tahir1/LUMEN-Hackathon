@@ -11,6 +11,7 @@ import { ReplayPanel } from "@/components/replay/ReplayPanel";
 import { useReplayQuery, useReplaysListQuery } from "@/lib/api/queriesS8/replays";
 import { deltaCardText, survivalRunwayRows, seriesToCapacityPoints } from "@/lib/replay/replayView";
 import { REPLAY_LIST_FIXTURE } from "@/lib/api/fixtures/s8/replays";
+import { useUrlParam } from "@/lib/console/useUrlParam";
 
 /**
  * Replay compare view (`/replay`), rebuilt against `GET /replays/{id}` per
@@ -23,7 +24,10 @@ import { REPLAY_LIST_FIXTURE } from "@/lib/api/fixtures/s8/replays";
 export default function ReplayPage() {
   const { data: presetList } = useReplaysListQuery();
   const presets = presetList ?? REPLAY_LIST_FIXTURE;
-  const [presetId, setPresetId] = useState(presets[0]?.preset_id ?? "tallinn_coldsnap");
+  // URL-persisted like console's city/scenario/controller (S9: "the URL with query params that
+  // opens it pre-configured", docs/DEMO_SCRIPT.md) -- falls back to the first cached preset, same
+  // default as before this param existed.
+  const [presetId, setPresetId] = useUrlParam("preset", presets[0]?.preset_id ?? "tallinn_coldsnap");
   const { data: replay, isLoading } = useReplayQuery(presetId);
 
   const horizonHours = replay ? replay.as_happened.series.at(-1)!.tick / 4 : 0;

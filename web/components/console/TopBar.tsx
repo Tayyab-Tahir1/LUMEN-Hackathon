@@ -48,6 +48,12 @@ interface TopBarProps {
   agentPaused?: boolean;
   onToggleAgentPaused?: () => void;
   onOpenAlerts?: () => void;
+  /** S9 "attach to an existing run" mode (docs/LIVE.md beat 5, `?run=<id>`): the city/scenario/
+   * controller pickers still show the attached run's real values but can't be changed from here --
+   * only the console page's own `?run=` URL param controls which run is open. */
+  pickersDisabled?: boolean;
+  /** Set while attached to an externally-created run instead of one this console created itself. */
+  attachedLabel?: string | null;
 }
 
 const RISK_TONE: Record<RiskState, "good" | "warn" | "serious" | "crit"> = {
@@ -86,6 +92,8 @@ export function TopBar({
   agentPaused = false,
   onToggleAgentPaused,
   onOpenAlerts,
+  pickersDisabled = false,
+  attachedLabel,
 }: TopBarProps) {
   const pickerClass =
     "h-[24px] min-w-0 rounded-[var(--radius-sm)] border border-console-line-2 bg-console-panel-2 px-1.5 text-[11px] text-console-ink";
@@ -99,7 +107,7 @@ export function TopBar({
         </div>
       </div>
       {cities && onCityChange ? (
-        <select aria-label="City" className={`${pickerClass} max-w-[100px] shrink`} value={cityId} onChange={(e) => onCityChange(e.target.value)}>
+        <select aria-label="City" disabled={pickersDisabled} className={`${pickerClass} max-w-[100px] shrink`} value={cityId} onChange={(e) => onCityChange(e.target.value)}>
           {cities.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label}
@@ -112,6 +120,7 @@ export function TopBar({
       {scenarios && onScenarioChange ? (
         <select
           aria-label="Scenario"
+          disabled={pickersDisabled}
           className={`${pickerClass} max-w-[150px] shrink`}
           value={scenarioId}
           onChange={(e) => onScenarioChange(e.target.value)}
@@ -128,6 +137,7 @@ export function TopBar({
       {controllers && onControllerChange ? (
         <select
           aria-label="Controller"
+          disabled={pickersDisabled}
           className={`${pickerClass} max-w-[130px] shrink`}
           value={controllerId}
           onChange={(e) => onControllerChange(e.target.value)}
@@ -142,6 +152,7 @@ export function TopBar({
         <Badge label={`Islanding: ${islandingLabel}`} tone="default" />
       )}
       <div className="min-w-2 flex-1" />
+      {attachedLabel && <Badge label={attachedLabel} tone="accent" />}
       <Badge label={riskLabel} tone={RISK_TONE[riskState]} />
       <span
         data-testid="tick-counter"

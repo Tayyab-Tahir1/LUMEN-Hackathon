@@ -78,6 +78,10 @@ export function useRunStatusQuery(runId: string | null, enabled = true) {
       const status = query.state.data?.status;
       return status === "completed" || status === "failed" ? false : 1000;
     },
+    // A 404 (unknown run id, S9 attach mode) is definitive, not transient -- the default 3-attempt
+    // retry only delayed `isError` by several seconds for no benefit, since this query already
+    // polls every 1s on its own and would pick a real run back up on the very next cycle anyway.
+    retry: false,
   });
 }
 
@@ -131,6 +135,28 @@ export function usePowerflowQuery(runId: string | null, tick: number | null) {
     queryKey: ["powerflow", runId, tick],
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET("/runs/{run_id}/powerflow/{tick}", {
+        params: { path: { run_id: runId!, tick: tick! } },
+      });
+      if (error) {
+        if (response.status === 425) return null;
+        throw error;
+      }
+      return data;
+    },
+    enabled: Boolean(runId) && tick != null && tick >= 0,
+    retry: false,
+  });
+}
+
+/** One already-computed tick, fetched directly rather than waited-for on the WS stream (S9: attach
+ * mode uses this to show an already-finished run's final tick immediately instead of waiting on the
+ * WS to replay the whole run at normal playback pace — see console/page.tsx's attach effect). 425
+ * (not computed yet) is treated as "no data", same convention as `usePowerflowQuery` above. */
+export function useTickQuery(runId: string | null, tick: number | null) {
+  return useQuery({
+    queryKey: ["tick", runId, tick],
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/runs/{run_id}/ticks/{tick}", {
         params: { path: { run_id: runId!, tick: tick! } },
       });
       if (error) {

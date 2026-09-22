@@ -7,10 +7,13 @@ import { FleetStrip } from "@/components/console/FleetStrip";
 import { BottomTabs } from "@/components/console/BottomTabs";
 import { Inspector } from "@/components/console/Inspector";
 import { DegradedBanner } from "@/components/console/DegradedBanner";
+import { AttachRunErrorBanner } from "@/components/console/AttachRunErrorBanner";
 import { AlertsPublisher } from "@/components/console/alerts/AlertsPublisher";
 import { usePauseAgentMutation } from "@/lib/api/agentQueries";
 import { isDegraded } from "@/lib/console/degraded";
 import { selectionKey, type Selection } from "@/lib/console/selection";
+import { useUrlParam } from "@/lib/console/useUrlParam";
+import { attachRunIdFromSearch, resolveAttachRunParams } from "@/lib/console/attachRun";
 
 // maplibre-gl + deck.gl are ~1.1MB uncompressed — dynamically imported so they only load on this
 // route, off the SSR path (both libraries touch `window` at import time).
@@ -33,6 +36,7 @@ import {
   useCityQuery,
   useCitiesQuery,
   useCityGridLiveQuery,
+  useTickQuery,
 } from "@/lib/api/queries";
 import { useRunStore, selectCurrentTick } from "@/lib/store/runStore";
 import { useRunStream } from "@/lib/store/useRunStream";
@@ -54,24 +58,16 @@ const CONTROLLERS = [
   { id: "lviv_groups_diesel", label: "lviv_groups_diesel" },
 ];
 
-function useUrlParam(key: string, fallback: string) {
-  const [value, setValue] = useState(() => {
-    if (typeof window === "undefined") return fallback;
-    return new URLSearchParams(window.location.search).get(key) ?? fallback;
-  });
-  const update = (next: string) => {
-    setValue(next);
-    const params = new URLSearchParams(window.location.search);
-    params.set(key, next);
-    window.history.replaceState(null, "", `?${params.toString()}`);
-  };
-  return [value, update] as const;
-}
-
 export default function ConsolePage() {
   const [cityId, setCityId] = useUrlParam("city", DEFAULT_CITY);
   const [scenarioId, setScenarioId] = useUrlParam("scenario", DEFAULT_SCENARIO);
   const [controllerName, setControllerName] = useUrlParam("controller", DEFAULT_CONTROLLER);
+  // S9 "attach to an existing run" mode (docs/LIVE.md beat 5): `?run=<run_id>` opens a run this
+  // console did not create itself (e.g. a live SCADA-emulator plant session) instead of the normal
+  // `POST /runs` flow. Read once at mount, like `maxTicks` below -- there's no picker that ever
+  // changes it, so it doesn't need `useUrlParam`'s write-back-to-the-URL behaviour.
+  const [attachRunId] = useState(() => (typeof window === "undefined" ? null : attachRunIdFromSearch(window.location.search)));
+  const attachedRef = useRef(false);
   // Not URL-persisted (unlike city/scenario/controller) -- a baseline run is a one-off comparison
   // toggle, not a link-shareable console configuration.
   const [baseline, setBaseline] = useState(false);
@@ -105,10 +101,22 @@ export default function ConsolePage() {
   const runId = useRunStore((s) => s.runId);
   const playback = useRunStore((s) => s.playback);
   const dispatchPlayback = useRunStore((s) => s.dispatchPlayback);
+  const ingestTick = useRunStore((s) => s.ingestTick);
   const setRun = useRunStore((s) => s.setRun);
   const currentTick = useRunStore(selectCurrentTick);
 
-  const { data: runStatus } = useRunStatusQuery(runId);
+  // Before attach completes, `runId` (the store's) is still null -- `effectiveRunId` lets the
+  // status poll start against `attachRunId` immediately, so the run's real city/scenario/controller/
+  // n_ticks can resolve and feed `setRun` below. Once attached, `runId` itself equals `attachRunId`
+  // and this collapses back to the normal case.
+  const effectiveRunId = attachRunId ?? runId;
+  const { data: runStatus, isError: runStatusIsError } = useRunStatusQuery(effectiveRunId);
+  // An attached run that had already finished before this page opened must show its final tick
+  // immediately, not wait on the WS to replay the whole run at normal playback pace (fixes a real
+  // bug found in review: attach used to leave the console stuck at "tick 0" for a finished run).
+  // `null` tick keeps this query disabled for the still-running/normal-console cases.
+  const attachFinalTick = attachRunId && runStatus?.status === "completed" ? Math.max(0, runStatus.n_ticks - 1) : null;
+  const { data: attachFinalTickData } = useTickQuery(attachRunId, attachFinalTick);
   const { data: capacityGap } = useCapacityGapQuery(runId);
   const { seek } = useRunStream(runId);
   const pauseAgentMutation = usePauseAgentMutation(runId);
@@ -139,6 +147,7 @@ export default function ConsolePage() {
   const latestRequestIdRef = useRef(0);
 
   useEffect(() => {
+    if (attachRunId) return; // attach mode never creates its own run -- see the effect below
     const key = `${cityId}:${scenarioId}:${controllerName}:${baseline}`;
     if (lastRequestedKeyRef.current === key) return;
     const isFirstRun = lastRequestedKeyRef.current === null;
@@ -169,6 +178,40 @@ export default function ConsolePage() {
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cityId, scenarioId, controllerName, baseline]);
+
+  // Attach mode's counterpart to the run-creation effect above: once the attached run's own
+  // metadata has resolved (`effectiveRunId` === `attachRunId` until this fires), adopt it into the
+  // store exactly once -- `setRun` resets the tick ring buffer, so calling it again on every 1s
+  // status poll would silently drop already-streamed ticks. Also syncs the page's own city/
+  // scenario/controller URL state so MapPanel/BottomTabs/the DER and weather queries (which read
+  // those, not the store) show the run's real twin instead of whatever `?city=`/`?scenario=`
+  // defaulted to before the attach resolved.
+  //
+  // Two distinct starting states, found in review (a real bug, not a test bug): a still-running
+  // attached run must live-follow new ticks as they stream in, same as a normal console session
+  // that pressed play -- so this dispatches `play` itself, since attach mode has no play button
+  // for the operator to press first. An already-finished run has no more ticks coming, so instead
+  // of playing it back from tick 0 at the normal pace, this waits for `attachFinalTickData` (the
+  // one direct REST fetch above) and seeds the buffer with just that tick, seeked-to immediately --
+  // the run's actual final state, visible the moment the page opens, not after a replay animation.
+  useEffect(() => {
+    if (!attachRunId || attachedRef.current || !runStatus) return;
+    const isFinished = runStatus.status === "completed";
+    if (isFinished && !attachFinalTickData) return; // wait for the final tick before adopting
+    attachedRef.current = true;
+    const resolved = resolveAttachRunParams(attachRunId, runStatus, cityId);
+    setCityId(resolved.cityId);
+    setScenarioId(resolved.scenarioId);
+    setControllerName(resolved.controllerName);
+    setRun(resolved);
+    if (isFinished && attachFinalTickData) {
+      ingestTick(attachFinalTickData);
+      dispatchPlayback({ type: "seek", tick: resolved.nTicks - 1 });
+    } else {
+      dispatchPlayback({ type: "play" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attachRunId, runStatus, attachFinalTickData]);
 
   const riskState = riskStateFromOrdinal(currentTick?.risk?.state);
   const mode = modeForRiskState(riskState);
@@ -209,6 +252,7 @@ export default function ConsolePage() {
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       {degraded && <DegradedBanner />}
+      {attachRunId && runStatusIsError && <AttachRunErrorBanner runId={attachRunId} />}
       <TopBar
         scenarioLabel={scenarioLabel}
         islandingLabel={controllerName === "lumen_milp" ? "coordinated" : "site-local"}
@@ -239,6 +283,8 @@ export default function ConsolePage() {
           pauseAgentMutation.mutate(next, { onSuccess: () => setAgentPaused(next) });
         }}
         onOpenAlerts={() => setAlertsOpen(true)}
+        pickersDisabled={Boolean(attachRunId)}
+        attachedLabel={attachRunId ? "attached · live session" : null}
       />
       {alertsOpen && <AlertsPublisher runId={runId} onClose={() => setAlertsOpen(false)} />}
       <FleetStrip

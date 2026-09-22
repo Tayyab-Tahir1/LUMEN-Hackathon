@@ -28,5 +28,7 @@ sim/data/*/overlay/
 sim/data/ml/
 # os
 .DS_Store
+# S9 demo lifecycle (make demo / make stop): pid + log files, never committed
+.demo/
 # ML figures are regenerated locally (sim/scripts/ml_make_figures.py), not committed
 docs/ml/figures/

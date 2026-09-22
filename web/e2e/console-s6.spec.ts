@@ -18,15 +18,20 @@ test("clicking a cell opens the inspector drawer with real tab content", async (
   await expect.poll(async () => map.getAttribute("data-map-idle"), { timeout: 20_000 }).toBe("true");
 
   // Sites (schools, hospitals, chargers, …) render as icons on top of the cell polygons and are
-  // dense enough that blind clicks land on one more often than not. Untick "Sites" so every click
-  // in this test can only hit a cell polygon (MapPanel.tsx only pushes the sites layer when
+  // dense enough that a click meant for a cell polygon can land on one instead. Untick "Sites" so
+  // the click below can only hit a cell polygon (MapPanel.tsx only pushes the sites layer when
   // toggles.sites is on).
   await page.getByRole("checkbox", { name: "Sites" }).uncheck();
 
-  const canvas = map.locator("canvas").first();
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error("map canvas has no bounding box");
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // Deterministic cell click (S9 fix): the blind centre-of-canvas click this test used to make was
+  // flaky whenever a fixed marker or the hover card happened to sit at that exact pixel. Instead,
+  // ask the page for a known cell's own projected screen position via the NEXT_PUBLIC_E2E-gated
+  // test hook (MapPanel.tsx) and click exactly there.
+  const cellId = await page.evaluate(() => window.__lumenTest?.centerCellId() ?? null);
+  if (!cellId) throw new Error("window.__lumenTest.centerCellId() returned null — map not ready or NEXT_PUBLIC_E2E not set");
+  const point = await page.evaluate((id) => window.__lumenTest?.cellScreenXY(id) ?? null, cellId);
+  if (!point) throw new Error(`window.__lumenTest.cellScreenXY(${cellId}) returned null`);
+  await page.mouse.click(point.x, point.y);
 
   await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible({ timeout: 10_000 });
   await page.getByRole("tab", { name: "Actions" }).click();

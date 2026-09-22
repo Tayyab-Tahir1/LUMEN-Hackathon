@@ -16,7 +16,16 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 test.beforeEach(async () => {
   const api = await request.newContext();
-  await api.post(`${API_BASE}/citizen/_reset`);
+  const reset = await api.post(`${API_BASE}/citizen/_reset`);
+  // A misconfigured API (LUMEN_TEST unset/0) 404s here instead of clearing the stores -- silently
+  // ignoring that used to let check-ins accumulate across every test in this file with no failure
+  // until a much later, confusing assertion (S9: found via a 9-count Welfare row that should have
+  // been 1). Fail loudly, here, naming the fix.
+  if (!reset.ok()) {
+    throw new Error(
+      `POST /citizen/_reset returned ${reset.status()} -- start the API with LUMEN_TEST=1 (see this file's module docstring)`,
+    );
+  }
   await api.dispose();
 });
 
