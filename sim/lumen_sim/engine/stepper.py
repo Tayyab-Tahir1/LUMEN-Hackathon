@@ -28,11 +28,12 @@ from lumen_sim.engine.der_dynamics import (
 )
 from lumen_sim.engine.der_sources import genset_sources, storage_sources
 from lumen_sim.engine.hazards import HazardEvent, energised_cells_at_tick
+from lumen_sim.engine.import_cap import SHED_TOLERANCE_KW
 from lumen_sim.engine.islands import compute_islands
 from lumen_sim.engine.kpi import RunTotals, survival_hours
 from lumen_sim.engine.records import TickRecord, build_tick_record
 from lumen_sim.engine.site_local import RESIDENTIAL_HOST_PREFIX, HostLoad, residential_host_key
-from lumen_sim.engine.state import DerState, ForecastWindow, SimState
+from lumen_sim.engine.state import Actions, DerState, ForecastWindow, SimState
 from lumen_sim.engine.storage_ops import apply_charging, deplete_sources, with_autonomous_backup
 from lumen_sim.engine.tick_dispatch import dispatch_tick
 from lumen_sim.risk.signals import PrecursorSignal
@@ -69,6 +70,17 @@ class ScenarioResult:
         return {
             f.name: _plain(getattr(self, f.name)) for f in fields(self)
         }
+
+
+def _charging_setpoints(
+    setpoints_kw: dict[str, float], actions: Actions, import_cap_shed_kw: float
+) -> dict[str, float]:
+    """The setpoints charging may act on. With grid-connected DER on, a tick where the import cap is
+    already shedding load charges nothing: a pack must not take grid power that load was denied
+    (a charging draw is otherwise not counted against the cap, docs/ENGINE.md). Off, unchanged."""
+    if not actions.grid_connected_der or import_cap_shed_kw <= SHED_TOLERANCE_KW:
+        return setpoints_kw
+    return {asset_id: kw for asset_id, kw in setpoints_kw.items() if kw <= 0}
 
 
 def _plain(value):
@@ -283,11 +295,13 @@ class Stepper:
                 der.ev_clusters, der.batteries, setpoints, STORAGE_ETA_DISCHARGE
             )
             site_local = actions.islanding_mode == "site_local"
+            # grid-connected DER needs each genset's host-site demand too (tick_dispatch, S9)
+            needs_hosts = site_local or actions.grid_connected_der
             dispatch = dispatch_tick(
                 all_cell_ids=all_cell_ids, edges=edges, damaged_edges=self.damaged_edges,
                 demand_by_cell=demand, hazard_energised=hazard_energised, actions=actions,
                 sources=sources,
-                host_loads=self._host_loads(host_keys, tick_time, temp_c) if site_local else {},
+                host_loads=self._host_loads(host_keys, tick_time, temp_c) if needs_hosts else {},
                 host_by_asset=host_by_asset, grid_import_cap_kw=self.grid_import_cap_kw, tick=tick,
             )
             if dispatch.import_cap_shed_kw > 0:
@@ -301,8 +315,9 @@ class Stepper:
             deplete_sources(
                 dispatch.produced_by_asset, sources, fuel_kwh, energy_kwh, fleet_type_by_cluster, totals
             )
+            charging = _charging_setpoints(setpoints, actions, dispatch.import_cap_shed_kw)
             charged_kw = apply_charging(
-                setpoints, der, all_cell_ids - dark_cells, energy_kwh, capacity_kwh,
+                charging, der, all_cell_ids - dark_cells, energy_kwh, capacity_kwh,
                 STORAGE_ETA_CHARGE, totals,
             )
             totals.accumulate(dispatch.results, tick)

@@ -18,7 +18,8 @@ from lumen_sim.domain import SHED_ORDER, Tier
 from lumen_sim.engine.dispatch import CellDispatchResult, TierDispatch
 
 logger = logging.getLogger(__name__)
-_TOL_KW = 1e-9
+SHED_TOLERANCE_KW = 1e-9  # below this the cap counts as held and nothing is shed
+_TOL_KW = SHED_TOLERANCE_KW
 _COMFORT, _ESSENTIAL = 1, 0
 
 

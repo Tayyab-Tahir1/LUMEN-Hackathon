@@ -95,11 +95,10 @@ AGING_CABLE_REPAIR_DURATION_H = 6
 class LibraryPreset:
     """One historical event: its `Scenario` builder plus "as happened" narrative fields.
 
-    `demo`/`limitation` (S8, Opus review decision, Lumen supervisor fable): `estlink_import_cap` is
-    the one preset with a genuine, documented Lumen architectural gap rather than a real
-    Lumen-vs-baseline comparison -- see `docs/ENGINE.md` "Known limitations". `demo=False` plus a
+    `demo`/`limitation` (S8, Opus review decision, Lumen supervisor fable): `demo=False` plus a
     `limitation` string lets `GET /replays` and the replay narrative warn a viewer instead of
-    presenting a zero-delta result as a normal win.
+    presenting a zero-delta result as a normal win. `estlink_import_cap` carried it until S9 wired
+    grid-connected DER dispatch (docs/ENGINE.md "Grid-connected DER"); no preset needs it today.
 
     `proxy` (S8, Opus review MEDIUM #10): `chp_loss` runs the exact same scenario as
     `tallinn_coldsnap` (`build=chp_loss` returns `tallinn_coldsnap(city)` unchanged) -- there is no
@@ -323,7 +322,16 @@ PRESETS: dict[str, LibraryPreset] = {
         event_date="2024-12-25",
         narrative=(
             "No cell loses grid; the whole city is throttled to Estlink 2's retained import "
-            "capacity (~35%) for a demo-scale 48h window, not the real months-long repair."
+            "capacity (~35%) for a demo-scale 48h window, not the real months-long repair. The "
+            "deficit is 421 MW (662 MW at the 18:00 peak). Current practice's line rotation cuts "
+            "no cell here -- almost every Tallinn cell hosts a critical site, so nothing is "
+            "eligible -- and all of its shed is pro-rata import-cap shedding, T4 up. Lumen runs "
+            "grid-connected DER against the cap: 43 MW of gensets offsetting their own host sites "
+            "and 5-7 MW of V2G on day 1 (packs then sit at reserve: nothing charges while load is "
+            "shed). Small against the deficit, but it lands on the marginal layer: unserved "
+            "essential load falls from 775 to 147 MWh (T3 essential 719 -> 92 MWh), all of the "
+            "remainder at the evening peak. Comfort shed is unchanged (18.7 GWh). Rotation hours "
+            "avoided is zero by construction; the KPI is unserved MWh by tier."
         ),
         as_happened_summary=(
             "Baltic import capacity fell from ~1016 MW to ~358 MW after a suspected anchor-drag "
@@ -331,16 +339,6 @@ PRESETS: dict[str, LibraryPreset] = {
         ),
         current_practice_baseline="tallinn_line_rotation",
         build=estlink_import_cap,
-        demo=False,
-        limitation=(
-            "Lumen's DER dispatch (gensets/batteries/V2G) is only activated relative to a "
-            "de-energised island (engine.islands.compute_islands) -- it never engages for a pure "
-            "city-wide import-cap deficit where every cell stays energised. This preset therefore "
-            "shows Lumen making the same rotation-shed decisions as current practice, not because "
-            "Lumen has nothing to offer here, but because grid-connected (non-islanded) DER "
-            "dispatch is not yet wired up. See docs/ENGINE.md 'Known limitations' for the fix and "
-            "a rough effort estimate."
-        ),
     ),
     "storm_multiday": LibraryPreset(
         id="storm_multiday",

@@ -167,10 +167,18 @@ def build_context(
     )
 
 
+# S9: the presets whose shortfall is a city-wide import cap with every cell still energised -- the
+# only place grid-connected DER dispatch changes anything (docs/ENGINE.md "Grid-connected DER").
+GRID_CONNECTED_DER_SCENARIO_IDS: frozenset[str] = frozenset({"estlink_import_cap", "interconnector_loss"})
+
+
 def build_controller(name: str, ctx: ScenarioContext) -> Controller:
     if name == LUMEN_CONTROLLER_NAME:
         coarse = 24 if ctx.scenario.horizon_h > 48 else 8
-        return build_milp_controller(ctx.city, ctx.fleet, start=ctx.scenario.start, coarse_tick_span=coarse)
+        return build_milp_controller(
+            ctx.city, ctx.fleet, start=ctx.scenario.start, coarse_tick_span=coarse,
+            grid_connected_der=ctx.scenario_id in GRID_CONNECTED_DER_SCENARIO_IDS,
+        )
     baselines = build_baselines(ctx.city, ctx.fleet)
     if name not in baselines:
         raise KeyError(f"unknown controller {name!r}; see CONTROLLER_NAMES")

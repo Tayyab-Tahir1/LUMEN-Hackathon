@@ -116,5 +116,8 @@ class Actions:
     alerts: tuple[tuple[str, str], ...] = ()
     tier_exempt: bool = False
     islanding_mode: IslandingMode = "site_local"
+    # S9: DER in fully energised, un-cut cells serves its own cell's load and so relieves the import
+    # cap (docs/ENGINE.md "Grid-connected DER"). Off, energised-cell DER setpoints are ignored.
+    grid_connected_der: bool = False
     # asset id -> (planned kW, applied kW): where an emitted intent departs from the optimiser's plan
     planned_vs_applied: dict[str, tuple[float, float]] = field(default_factory=dict)

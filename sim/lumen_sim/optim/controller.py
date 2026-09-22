@@ -18,8 +18,8 @@ import logging
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
-from lumen_sim.data.synth_loads import TierDemand
-from lumen_sim.domain import PV, Battery, City, EVCluster, Genset, Tier
+from lumen_sim.data.synth_loads import TierDemand, site_demand_kw
+from lumen_sim.domain import PV, Battery, City, EVCluster, Genset, Site, Tier
 from lumen_sim.engine.baselines import Controller
 from lumen_sim.engine.clock import TICK_HOURS, TICK_MINUTES, TICKS_PER_HOUR
 from lumen_sim.engine.der_dynamics import v2g_pool_capacity_kwh
@@ -96,6 +96,14 @@ class MilpController:
     # `scenarios/assets.py.build_milp_controller` leaves this off; nothing flips it on today (a
     # future demo/API opt-in, mirroring `use_ml_forecast`'s `LUMEN_ML_FORECAST` pattern).
     use_hub_volunteers: bool = False
+    # S9 (docs/MODEL.md §4.3a): opt-in gate for grid-connected DER -- off by default, like the two
+    # flags above. On, the emitted `Actions` ask the Stepper to let DER in energised cells relieve the
+    # import cap, and each genset is bounded to its host site's demand while its cell is energised.
+    # `genset_host_site_ids` (genset id -> site id) supplies those hosts; a genset without one may
+    # not run grid-parallel at all. `scenarios/assets.py.build_milp_controller` turns it on for the
+    # interconnector presets only.
+    grid_connected_der: bool = False
+    genset_host_site_ids: dict[str, str] = field(default_factory=dict)
     # Native tick at which the grid is forecast to return (an operator's ETR). When the outage runs
     # past the horizon, each window may burn only its pro-rata share of the remaining fuel (M5).
     restoration_tick: int | None = None
@@ -103,6 +111,7 @@ class MilpController:
     search_seconds: list[float] = field(default_factory=list)
     fallback_count: int = 0
     _warm_start: dict[str, float] = field(default_factory=dict, repr=False)
+    _site_by_id: dict[str, Site] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.use_hub_volunteers:
@@ -258,6 +267,7 @@ class MilpController:
                     id=genset.id, cell_id=genset.cell_id, kw=genset.kw,
                     min_load_frac=genset.min_load_frac,
                     fuel_kwh=genset.fuel_kwh * self._fuel_window_fraction(state),
+                    grid_parallel_max_kw=self._grid_parallel_max_kw(genset.id, state, n_ticks),
                 )
                 for genset in state.der.gensets
             ),
@@ -278,6 +288,30 @@ class MilpController:
             tick_hours=horizon.tick_hours,
             binary_ticks=self.binary_ticks,
         )
+
+    def _grid_parallel_max_kw(
+        self, genset_id: str, state: SimState, n_ticks: int
+    ) -> tuple[float, ...] | None:
+        """The genset's host-site demand now, held over the horizon (the same persistence as the
+        rest of the projection); `None` when the flag is off, which leaves the model unchanged.
+        Dynamically activated shelters are not visible here, so a shelter host counts as unoccupied
+        in the plan -- the Stepper bounds by the real host load."""
+        if not self.grid_connected_der:
+            return None
+        if not self._site_by_id:  # built once, on first use: only the flag-on path needs it
+            self._site_by_id = {site.id: site for site in self.city.sites}
+        site = self._site_by_id.get(self.genset_host_site_ids.get(genset_id, ""))
+        if self.start is None:
+            logger.warning(
+                "grid_connected_der is on but the controller has no start time; genset %s may not "
+                "run grid-parallel (its host-site demand cannot be computed)", genset_id,
+            )
+            return (0.0,) * n_ticks
+        if site is None:
+            return (0.0,) * n_ticks
+        tick_time = self.start + timedelta(minutes=TICK_MINUTES * state.tick)
+        demand = site_demand_kw(site, tick_time, state.weather_now_c, self.city.id)
+        return (demand.essential_kw + demand.comfort_kw,) * n_ticks
 
     def _fuel_window_fraction(self, state: SimState) -> float:
         """Share of remaining fuel this window may plan to burn: horizon / remaining outage, when a
@@ -348,6 +382,7 @@ class MilpController:
                 for pv in problem.pvs
             },
             islanding_mode="coordinated",
+            grid_connected_der=self.grid_connected_der,
             planned_vs_applied=_planned_vs_applied(problem, solution, genset_level, setpoints),
         )
 

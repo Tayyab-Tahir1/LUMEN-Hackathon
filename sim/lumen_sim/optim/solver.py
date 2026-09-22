@@ -102,10 +102,16 @@ def build_solver(
 ) -> WarmStartHiGHS:
     """A configured HiGHS instance. A non-positive time limit still reaches the solver, which
     reports `kTimeLimit` immediately -- that is the path `MilpController`'s fallback test uses.
+
+    One thread and a fixed seed make a solve that closes its gap reproducible between runs, so two
+    consecutive replay regenerations agree; a solve stopped by the time limit still depends on how
+    far the search got.
     """
     return WarmStartHiGHS(
         warm_start=warm_start,
         msg=False,
         timeLimit=max(0.0, float(time_limit_s)),
         gapRel=max(0.0, float(mip_gap)),
+        threads=1,
+        random_seed=1,
     )

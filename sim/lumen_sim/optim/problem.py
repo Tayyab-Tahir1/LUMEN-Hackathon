@@ -81,13 +81,20 @@ class StorageSpec:
 
 @dataclass(frozen=True)
 class GensetSpec:
-    """A fuel-limited generator: on/off binary, minimum load when on, energy budget over the run."""
+    """A fuel-limited generator: on/off binary, minimum load when on, energy budget over the run.
+
+    `grid_parallel_max_kw[t]` bounds output at ticks where the genset's cell is energised: running
+    in parallel with a live feeder it may only offset the load of the site it is wired to, never
+    export (S9 grid-connected DER). `None` leaves energised-cell output bounded by the rating only,
+    which is the pre-S9 model exactly.
+    """
 
     id: str
     cell_id: str
     kw: float
     min_load_frac: float
     fuel_kwh: float
+    grid_parallel_max_kw: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)

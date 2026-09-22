@@ -129,6 +129,28 @@ Fuel is an energy budget, not a runtime budget, so burning at part load lasts pr
 A committed genset must produce at least its minimum-load floor; the surplus leaves through `s`
 (§4.6), which is the dump load a real set needs to idle above its floor.
 
+### 4.3a Grid-parallel gensets (S9, opt-in)
+
+With `MilpController.grid_connected_der` on, a genset whose cell is energised runs in parallel with
+the live feeder behind its host site's meter, so it may offset that site's load but not export:
+
+```
+p^gen_{g,t} ≤ H_{g,t}        ∀ t with cell(g) energised       (H = host-site demand, kW)
+```
+
+`H` is `GensetSpec.grid_parallel_max_kw`: the host site's demand at the current tick, held over the
+horizon; 0 for a genset with no host site. In a de-energised cell the row is absent and the genset is
+an island source as before. With the flag off `grid_parallel_max_kw = None` and no row is built, so
+the model is the pre-S9 one exactly (`test_without_the_bound_the_built_model_is_unchanged`). If
+`H < μ_g P̄_g` the genset cannot run grid-parallel at all.
+
+Nothing else in the formulation changes. The city balance the S9 brief asks for,
+`Σ served − Σ DER + Σ charging ≤ Ḡ_t`, is already the §4.6 cell balances summed under §4.5's cap
+row (DER and charging appear in every cell's balance, energised or not), with `g ≥ 0` so nothing
+exports past the interconnector. Before S9 the model planned DER in energised cells and the engine
+dropped it; S9 is mostly the engine executing it (docs/ENGINE.md "Grid-connected DER"). Toy cases
+with hand-computed optima: `tests/test_grid_connected_der.py`.
+
 ### 4.4 PV
 
 `0 ≤ p^pv_{v,t} ≤ P̂^pv_{v,t}`. The gap is curtailment, reported as `Actions.pv_curtailment_kw`.

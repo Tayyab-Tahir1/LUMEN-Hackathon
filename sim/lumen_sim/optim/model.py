@@ -190,6 +190,10 @@ def _add_genset_variables(problem, model, variables, objective, binary_horizon) 
             variables.genset_kw[(genset.id, tick)] = power
             model += power <= genset.kw * on, f"gmax_{index}_{tick}"
             model += power >= genset.min_load_frac * genset.kw * on, f"gmin_{index}_{tick}"
+            if genset.grid_parallel_max_kw is not None and genset.cell_id in problem.energised_at(tick):
+                # grid-parallel: offsets its host site's load, never exports (docs/MODEL.md §4.3a)
+                limit = max(0.0, genset.grid_parallel_max_kw[tick])
+                model += power <= limit, f"gpar_{index}_{tick}"
             objective.append((power, -c_fuel * dt))
             produced.append((power, dt))
         if produced:

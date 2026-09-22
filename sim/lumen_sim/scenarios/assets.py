@@ -123,11 +123,14 @@ def build_milp_controller(
     horizon_ticks: int = 96,
     time_limit_s: float = 2.0,
     coarse_tick_span: int = 8,
+    grid_connected_der: bool = False,
 ) -> MilpController:
     """The Lumen controller: same city, same fleet, a 24-hour rolling horizon by default.
 
     `coarse_tick_span` sets the tail block length in native ticks; a 72-hour horizon uses 24
     (6-hour blocks) to stay inside the solve budget -- see docs/MODEL.md section 6.
+    `grid_connected_der` (S9, off by default) lets DER relieve a city-wide import cap while every
+    cell stays energised; gensets then run grid-parallel only behind their host site's meter.
     """
     return MilpController(
         city=city,
@@ -139,4 +142,6 @@ def build_milp_controller(
         time_limit_s=time_limit_s,
         coarse_tick_span=coarse_tick_span,
         fallback=HeuristicFallback(),
+        grid_connected_der=grid_connected_der,
+        genset_host_site_ids=dict(fleet.host_site_ids) if grid_connected_der else {},
     )
