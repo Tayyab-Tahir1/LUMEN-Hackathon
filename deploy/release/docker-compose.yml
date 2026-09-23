@@ -17,6 +17,10 @@ services:
     environment:
       LUMEN_WEB_ORIGIN: "http://localhost:3000"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      # Lumen Agent knobs, all optional; blank means the defaults in sim/lumen_sim/agent/llm.py.
+      LUMEN_AGENT_BUDGET_USD: "${LUMEN_AGENT_BUDGET_USD:-}"
+      LUMEN_MODEL_FAST: "${LUMEN_MODEL_FAST:-}"
+      LUMEN_MODEL_STRONG: "${LUMEN_MODEL_STRONG:-}"
       LUMEN_TEST: "0"
       LUMEN_PLANT_TOKEN: "${LUMEN_PLANT_TOKEN:-}"
     restart: unless-stopped

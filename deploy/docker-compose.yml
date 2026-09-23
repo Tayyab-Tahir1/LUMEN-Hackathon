@@ -22,6 +22,10 @@ services:
     environment:
       LUMEN_WEB_ORIGIN: "http://localhost:3000"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      # Lumen Agent knobs, all optional; blank means the defaults in sim/lumen_sim/agent/llm.py.
+      LUMEN_AGENT_BUDGET_USD: "${LUMEN_AGENT_BUDGET_USD:-}"
+      LUMEN_MODEL_FAST: "${LUMEN_MODEL_FAST:-}"
+      LUMEN_MODEL_STRONG: "${LUMEN_MODEL_STRONG:-}"
       # Off by default (S9 deliverable 3): `LUMEN_TEST=1` only exists to expose a test-only reset
       # endpoint (sim/lumen_sim/api/routes_citizen.py) and must never be reachable in a shipped
       # image. Explicit here so a stray host env var of the same name can't leak in through

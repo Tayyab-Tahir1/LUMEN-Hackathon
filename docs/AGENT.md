@@ -37,28 +37,32 @@ result back and looping (bounded by `MAX_TURN_STEPS = 6`). This is what makes ev
 approval and rejection loggable (EU AI Act Annex III(2): human oversight, operational constraints
 the system cannot override, interruptibility, logging).
 
-## Model ids (verified 2026-09-15)
+## Model ids (verified 2026-09-23, GPT-6 launch)
 
-Verified against the account's own `client.models.list()` (a free, no-generation call) at the time
-this was written, cross-checked against
-[OpenAI's GPT-5.6 announcement](https://openai.com/index/gpt-5-6/) and
-[OpenAI's API pricing page](https://developers.openai.com/api/docs/models/gpt-5.6-luna):
+Verified against the account's own `client.models.list()` (a free, no-generation call) on
+2026-09-23, the day after the GPT-6 launch, cross-checked against
+[OpenAI's API pricing page](https://developers.openai.com/api/docs/pricing) (Standard tier):
 
 | Env var | Default | Verified id | Price (input / output, per 1M tokens) |
 |---|---|---|---|
-| `LUMEN_MODEL_FAST` | `gpt-5.6-luna` | exists in the account's model list | $0.20 / $1.20 |
-| `LUMEN_MODEL_STRONG` | `gpt-5.6-terra` | exists in the account's model list | $2.00 / $12.00 |
+| `LUMEN_MODEL_FAST` | `gpt-6-luna` | exists in the account's model list | $0.10 / $0.50 |
+| `LUMEN_MODEL_STRONG` | `gpt-6-sol` | exists in the account's model list | $2.00 / $10.00 |
 
-`gpt-5.6-sol` also exists in the account's model list but is intentionally never used (PLAN §6.10:
-"no Sol/Astra"; `gpt-5.6-astra` does not exist in the list at all). Pricing reflects OpenAI's
-2026-07-30 cut (Luna's output price fell from $6 to $1.20, Terra's from $15 to $12 per 1M tokens) --
+Both support the Responses API with function calling and structured outputs at every reasoning
+level, which is what this adapter uses. Against the S6 defaults this halves the fast tier
+(`gpt-5.6-luna` was $0.20 / $1.20, so a typical watcher, alert or citizen call now costs about
+40 % of what it did) and swaps Terra for Sol at the same input price and a lower output price.
+`gpt-6-astra` ($10 / $50) exists in the list and is priced in `MODEL_PRICING` so it fails the cap
+closed at its real rate, but is never used; PLAN §6.10's "no Sol/Astra" was written when Sol was
+the GPT-5.6 flagship, and its intent, no flagship-priced calls, still holds. The GPT-5.6 ids stay
+in the pricing table for anyone pinning them via env.
 `MODEL_PRICING` in `llm.py` is the single place these numbers live; **re-verify both the ids and
 the prices before relying on this table for a real budget**, since neither is guaranteed to still
 be current by the time this is read. `price_usd()` matches `model` against `MODEL_PRICING` by exact
 id first, then by longest-matching prefix (the real Responses API returns a dated snapshot id like
 `gpt-5.6-luna-2026-07-30`, not the bare alias requested, and it must still price like `gpt-5.6-luna`
 rather than falling through). Anything matching nothing at all is charged `UNKNOWN_MODEL_RATE`
-($10/$30 per 1M, well above Terra's own rate) -- **never `0.0`**: a renamed/retired id must fail the
+($10/$30 per 1M, well above Sol's own rate) -- **never `0.0`**: a renamed/retired id must fail the
 budget cap closed, not silently cost nothing forever (docs/briefs/S6-agent-fixes.md #1 -- this was
 the first of two critical budget bugs the Opus review of this package found; see "Fix round" below).
 

@@ -96,3 +96,20 @@ def test_provider_result_computes_cost_from_tokens():
         turn=AssistantTurn(content="hi"), model="gpt-5.6-terra", input_tokens=500_000, output_tokens=100_000,
     )
     assert result.cost_usd == pytest.approx(2.00 * 0.5 + 12.00 * 0.1)
+
+
+def test_blank_env_knobs_fall_back_to_defaults(monkeypatch):
+    # docker compose passes an unset .env knob through as "" (S9 addendum): blank must mean default,
+    # not an empty model id or a float("") crash.
+    from lumen_sim.agent import cache, llm
+
+    monkeypatch.setenv("LUMEN_MODEL_FAST", "")
+    monkeypatch.setenv("LUMEN_MODEL_STRONG", "")
+    monkeypatch.setenv("LUMEN_AGENT_BUDGET_USD", "")
+    assert llm.fast_model() == llm.DEFAULT_FAST_MODEL
+    assert llm.strong_model() == llm.DEFAULT_STRONG_MODEL
+    assert cache.budget_cap_usd() == cache.DEFAULT_BUDGET_USD
+    monkeypatch.setenv("LUMEN_MODEL_FAST", "gpt-5.6-luna")
+    monkeypatch.setenv("LUMEN_AGENT_BUDGET_USD", "3.5")
+    assert llm.fast_model() == "gpt-5.6-luna"
+    assert cache.budget_cap_usd() == 3.5

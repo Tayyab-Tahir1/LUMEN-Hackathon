@@ -9,8 +9,8 @@ successfully touch the network, so `OpenAIProvider`'s `import openai` is guarded
 `ProviderUnavailable` at construction time, not at import time, if the package is missing.
 
 Model ids come from env (`LUMEN_MODEL_FAST` / `LUMEN_MODEL_STRONG`) with defaults verified against
-the account's live `client.models.list()` at the time this module was written (2026-09-15) --
-`gpt-5.6-luna` and `gpt-5.6-terra`; see docs/AGENT.md for the verification note and the pricing
+the account's live `client.models.list()` on 2026-09-23, the day after the GPT-6 launch --
+`gpt-6-luna` and `gpt-6-sol`; see docs/AGENT.md for the verification note and the pricing
 source. Prices are looked up from `MODEL_PRICING`, never inlined at a call site, so a price change
 is a one-line edit -- `MODEL_PRICING` itself is marked with the date/source it was last checked and
 must be re-verified before relying on it for a real budget.
@@ -24,18 +24,22 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
-DEFAULT_FAST_MODEL = "gpt-5.6-luna"
-DEFAULT_STRONG_MODEL = "gpt-5.6-terra"
+DEFAULT_FAST_MODEL = "gpt-6-luna"
+DEFAULT_STRONG_MODEL = "gpt-6-sol"
 
-# $ per 1,000,000 tokens (input, output). Verified 2026-09-15 against openai.com/index/gpt-5-6 and
-# the account's own pricing page reflecting the 2026-07-30 price cut -- re-verify before a real
-# budget run; do not inline these numbers anywhere else.
+# $ per 1,000,000 tokens (input, output). GPT-6 rows verified 2026-09-23 against
+# developers.openai.com/api/docs/pricing (Standard tier); the GPT-5.6 rows stay so anyone pinning
+# the old ids via env is still priced correctly. Re-verify before a real budget run; do not inline
+# these numbers anywhere else.
 MODEL_PRICING: dict[str, tuple[float, float]] = {
+    "gpt-6-luna": (0.10, 0.50),
+    "gpt-6-sol": (2.00, 10.00),
+    "gpt-6-astra": (10.00, 50.00),
     "gpt-5.6-luna": (0.20, 1.20),
     "gpt-5.6-terra": (2.00, 12.00),
 }
 
-# Deliberately high (well above Terra's own rate): a model id that matches nothing in
+# Deliberately high (well above Sol's own rate): a model id that matches nothing in
 # `MODEL_PRICING`, exactly or by prefix, must fail the budget cap CLOSED -- charged as if it were
 # expensive -- rather than silently costing $0.0 forever (docs/briefs/S6-agent-fixes.md #1: this was
 # the first critical bug, `response.model` returning a dated snapshot id like
@@ -44,11 +48,12 @@ UNKNOWN_MODEL_RATE: tuple[float, float] = (10.00, 30.00)
 
 
 def fast_model() -> str:
-    return os.environ.get("LUMEN_MODEL_FAST", DEFAULT_FAST_MODEL)
+    # `or`, not a default arg: docker compose passes an unset .env knob through as "" (S9 addendum).
+    return os.environ.get("LUMEN_MODEL_FAST") or DEFAULT_FAST_MODEL
 
 
 def strong_model() -> str:
-    return os.environ.get("LUMEN_MODEL_STRONG", DEFAULT_STRONG_MODEL)
+    return os.environ.get("LUMEN_MODEL_STRONG") or DEFAULT_STRONG_MODEL
 
 
 def _pricing_for(model: str) -> tuple[float, float]:

@@ -74,14 +74,19 @@ query params, no clicking through menus.
 
 ## 5. Enable the live LLM agent (optional)
 
-Everything works without this — the agent falls back to pre-generated cached proposals. To turn
-on the live version: open (or create) `.env` next to `docker-compose.yml` in this folder, add
+Everything works without this — the agent falls back to pre-generated cached proposals. If the
+folder you were given already contains a `.env` file (hidden: in Explorer turn on "Hidden items",
+on a Mac press Cmd+Shift+.), the live agent is already on and there is nothing to do. Otherwise
+open (or create) `.env` next to `docker-compose.yml` in this folder, add
 
 ```
 OPENAI_API_KEY=sk-...
 ```
 
-then `docker compose restart api` (or stop.bat + start.bat).
+then `docker compose restart api` (or stop.bat + start.bat). The agent uses `gpt-6-luna` for the
+watcher, alerts and citizen assistant and `gpt-6-sol` for dispatch proposals and incident reports,
+with a hard spend cap (`LUMEN_AGENT_BUDGET_USD`, default 6 USD across the whole account budget) —
+see `.env.example` for the optional overrides.
 
 ## 6. Run the SCADA-emulator beat (beat 5)
 

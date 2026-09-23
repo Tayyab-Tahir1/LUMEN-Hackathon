@@ -30,7 +30,8 @@ CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "agent_cache"
 
 
 def budget_cap_usd() -> float:
-    return float(os.environ.get("LUMEN_AGENT_BUDGET_USD", DEFAULT_BUDGET_USD))
+    # `or`, not a default arg: docker compose passes an unset .env knob through as "" (S9 addendum).
+    return float(os.environ.get("LUMEN_AGENT_BUDGET_USD") or DEFAULT_BUDGET_USD)
 
 
 def scenario_state_hash(scenario_id: str, tick: int, risk_state: str, intent: str, message: str = "") -> str:

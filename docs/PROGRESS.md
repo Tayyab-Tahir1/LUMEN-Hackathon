@@ -408,3 +408,17 @@ Goal set by Tayyab on 21 Sep: "complete for the hackathon", tested end to end, p
   to its parent; harmless here, noted.
 - **Carried to S10+**: Wi-Fi-off run on the stage laptop; registry publish; public deploy + QR; `Stepper.dispatch_once`
   extraction; replays per city; Fingrid / REE live clients; Valencia historic-centre buildings; hub queue semantics.
+
+## 2026-09-23 — S9 addendum: GPT-6 defaults, agent env passthrough, share image rebuilt (supervisor only)
+- OpenAI released GPT-6 on 22 Sep. Verified against the account's `models.list()`: `gpt-6-luna`,
+  `gpt-6-sol`, `gpt-6-astra` (plus the 5.6 ids). Defaults switched to `gpt-6-luna` (fast, $0.10 / $0.50
+  per 1M, half of 5.6-luna) and `gpt-6-sol` (strong, $2 / $10, cheaper output than 5.6-terra); astra
+  priced but never used. One live tool-calling round trip per model through `OpenAIProvider` returned
+  a correct `raise_state` call on both, total cost $0.001. docs/AGENT.md model table updated.
+- Found while packaging: the `.env` cap variable was named `LUMEN_LLM_SPEND_CAP_USD` but the code reads
+  `LUMEN_AGENT_BUDGET_USD`, so the cap in `.env` was inert (default 6 USD applied). Renamed everywhere.
+  The compose files now pass `LUMEN_AGENT_BUDGET_USD`, `LUMEN_MODEL_FAST`, `LUMEN_MODEL_STRONG` through,
+  so the Docker image has the same agent behaviour as `make demo`; `.env.example` documents them.
+- Share folder moved to `Tehnopol/lumen-s9-share/` (next to the repo, never inside it) at Tayyab's
+  request, with his real `.env` (OpenAI key + plant token) so teammates get the live agent. Both tars
+  rebuilt from this state with `deploy/export.sh`.
